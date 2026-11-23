@@ -518,6 +518,8 @@ def process_job(config, detector, classifier):
 
     Cancel is checked between batches AND between individual images.
     """
+    import numpy as np
+
     image_paths = config["image_paths"]
     confidence_threshold = config.get("confidence_threshold", 0.1)
     batch_size = max(1, min(config.get("batch_size", 16), 64))
@@ -589,8 +591,18 @@ def process_job(config, detector, classifier):
                 # pre-loaded array instead of re-opening the file from disk.
                 # This is the PR1 preload fix — keep it. Verified API:
                 # PytorchWildlife YOLOV8Base.single_image_detection(img, img_path=...)
+                #
+                # CHANNEL ORDER: hand the detector BGR, not our RGB array.
+                # PW forwards ndarrays untouched to the Ultralytics predictor,
+                # which assumes numpy input is BGR (OpenCV convention) and
+                # flips it to RGB in preprocess(). Passing RGB therefore made
+                # the network see BGR — verified with a pure-red image (red
+                # arrived in tensor channel 2). PW's own path-loading branch
+                # has the same bug, so passing the path would not fix it.
+                # item["array"] stays RGB: the classifier crops need RGB.
+                bgr_array = np.ascontiguousarray(item["array"][..., ::-1])
                 det_result = detector.single_image_detection(
-                    item["array"], img_path=image_path
+                    bgr_array, img_path=image_path
                 )
 
                 detections_list = detections_from_result(

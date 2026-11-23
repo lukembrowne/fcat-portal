@@ -155,7 +155,9 @@ function binExpr(binCount: number) {
 export async function countByBin(
   species: string,
   ctProjects: number[] | "all",
-  binCount: number
+  binCount: number,
+  /** Leave these out — already-sampled detections, when topping up a sample. */
+  excludeIds?: number[]
 ): Promise<number[]> {
   const rows = db.all<{ bin_index: number; n: number }>(sql`
     SELECT ${binExpr(binCount)} AS bin_index, COUNT(*) AS n
@@ -168,6 +170,7 @@ export async function countByBin(
       AND ai.confidence >= ${SCORE_FLOOR}
       AND ai.confidence <= ${SCORE_CEILING}
       AND ${projectScope(ctProjects)}
+      AND ${excludeScope(excludeIds)}
     GROUP BY bin_index
   `);
 
@@ -256,10 +259,32 @@ export interface StratifiedDraw {
 export async function drawStratifiedSample(
   opts: DrawOptions
 ): Promise<StratifiedDraw> {
-  const available = await countByBin(opts.species, opts.ctProjects, opts.binCount);
+  const available = await countByBin(
+    opts.species,
+    opts.ctProjects,
+    opts.binCount,
+    opts.excludeIds
+  );
   const allocated = allocateBins(available, opts.target);
-  const edges = binEdges(opts.binCount);
+  const candidates = await drawAllocated(opts, allocated);
+  return { candidates, available, allocated };
+}
 
+/**
+ * Draw `allocated[i]` candidates from each bin i, deployment-interleaved within
+ * each bin exactly as the original draw is. `opts.target` is ignored — the
+ * allocation already says how many.
+ *
+ * Shared by the first draw and by top-ups. A top-up passes the existing sample
+ * as `excludeIds`, so the per-deployment ROW_NUMBER restarts over what is LEFT:
+ * every site's next-unsampled clip comes before any site's second, and the
+ * extra clips keep the site spread the first 200 had.
+ */
+export async function drawAllocated(
+  opts: DrawOptions,
+  allocated: number[]
+): Promise<SampleCandidate[]> {
+  const edges = binEdges(opts.binCount);
   const candidates: SampleCandidate[] = [];
   for (let i = 0; i < opts.binCount; i++) {
     const drawn = await drawFromBin(
@@ -268,10 +293,9 @@ export async function drawStratifiedSample(
       edges[i].lo,
       edges[i].hi,
       i === opts.binCount - 1,
-      allocated[i]
+      allocated[i] ?? 0
     );
     candidates.push(...drawn);
   }
-
-  return { candidates, available, allocated };
+  return candidates;
 }

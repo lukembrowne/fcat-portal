@@ -28,6 +28,7 @@ import {
   binEdges,
   FIT_ELIGIBILITY_REASON_ES,
   SCORE_FLOOR,
+  isPastReview,
 } from "@/lib/birdnet-validation/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { xenoCantoUrl } from "@/lib/xeno-canto";
@@ -45,6 +46,7 @@ import {
 } from "@/app/audio/validacion/name-language";
 import { FitChart } from "./fit-chart";
 import { CampaignControls } from "./campaign-controls";
+import { AddClipsForm } from "./add-clips-form";
 import { SpeciesNotes } from "./species-notes";
 import { NoFilterButton } from "./no-filter-button";
 import { OccupancyStatusCard } from "./occupancy-status-card";
@@ -717,7 +719,7 @@ export default async function SpeciesValidationPage({
             despliegues.
           </p>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
@@ -742,6 +744,14 @@ export default async function SpeciesValidationPage({
               ))}
             </tbody>
           </table>
+          {/* Editor-only, like the first draw: what is in the sample is what
+              the fit reads. Needs an existing sample to top up. */}
+          {canEdit && campaign.sampledAt != null && campaign.status !== "abandoned" ? (
+            <AddClipsForm
+              campaignId={campaign.id}
+              pastReview={isPastReview(campaign.status)}
+            />
+          ) : null}
         </CardContent>
       </Card>
 

@@ -34,7 +34,12 @@ import {
   fitAndPersistCampaigns,
   resolveModelVersion,
 } from "@/lib/birdnet-validation/fit-job";
-import { drawSampleCore } from "@/lib/birdnet-validation/sample-core";
+import {
+  drawAdditionalCore,
+  drawSampleCore,
+  topUpOptionsCore,
+  type TopUpOptions,
+} from "@/lib/birdnet-validation/sample-core";
 import { deploymentScopeSql, speciesNamesFor } from "@/lib/birdnet-validation/query-helpers";
 import { countByBin } from "@/lib/birdnet-validation/sampling";
 import {
@@ -358,6 +363,81 @@ export async function drawSample(
     return { success: true, data: result };
   } catch (error) {
     return errorResult(error, "Error al extraer la muestra");
+  }
+}
+
+/**
+ * How many more clips each score bin could still supply, for the "Añadir
+ * clips" form. Editor, like the draw it prepares.
+ */
+export async function getTopUpOptions(
+  campaignId: number
+): Promise<ActionResult<TopUpOptions>> {
+  const user = await requirePermission("grabaciones", "editor");
+
+  try {
+    const campaign = await loadCampaign(campaignId);
+    if (!campaign) return { success: false, error: "Validación no encontrada" };
+
+    const ctProjects = campaign.ctProjectId
+      ? [campaign.ctProjectId]
+      : await getUserCameraTrapProjects(user);
+
+    return { success: true, data: await topUpOptionsCore(campaign, ctProjects) };
+  } catch (error) {
+    return errorResult(error, "Error al contar las detecciones disponibles");
+  }
+}
+
+/**
+ * Add more clips to a species' sample — spread over every score bin, or all
+ * from one bin the editor picks. See `drawAdditionalCore` for what happens to
+ * the stage and to an applied threshold.
+ *
+ * Editor, not viewer: this decides what the fit reads, like `drawSample`.
+ */
+export async function drawAdditionalSample(
+  campaignId: number,
+  count: number,
+  binIndex: number | null
+): Promise<ActionResult<{ inserted: number; status: string }>> {
+  const user = await requirePermission("grabaciones", "editor");
+
+  try {
+    const campaign = await loadCampaign(campaignId);
+    if (!campaign) return { success: false, error: "Validación no encontrada" };
+
+    const ctProjects = campaign.ctProjectId
+      ? [campaign.ctProjectId]
+      : await getUserCameraTrapProjects(user);
+
+    const result = await drawAdditionalCore(campaign, ctProjects, { count, binIndex });
+
+    await recordEvent({
+      eventType: "birdnet_validation_sample_extended",
+      source: "audio",
+      severity: "info",
+      actorEmail: user.email,
+      projectId: "grabaciones",
+      targetType: "species",
+      targetId: campaign.species,
+      summary: `${result.inserted} clips añadidos a la validación de ${campaign.species}`,
+      details: {
+        campaignId,
+        requested: count,
+        inserted: result.inserted,
+        binIndex,
+        allocated: result.allocated,
+        previousStatus: campaign.status,
+        status: result.status,
+      },
+    });
+
+    revalidatePath("/audio/validacion");
+    revalidatePath(`/audio/validacion/${speciesSlug(campaign.species)}`);
+    return { success: true, data: { inserted: result.inserted, status: result.status } };
+  } catch (error) {
+    return errorResult(error, "Error al añadir clips");
   }
 }
 

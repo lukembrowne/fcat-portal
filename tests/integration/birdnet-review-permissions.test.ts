@@ -132,6 +132,9 @@ describe("everything that ends a species, or changes what the portal filters, st
   const guarded: Array<[string, (m: Record<string, any>) => Promise<unknown>]> = [
     ["createCampaign", (m) => m.createCampaign({ species: "Tringa flavipes" })],
     ["drawSample", (m) => m.drawSample(1)],
+    // Adding clips decides what the fit reads, like the first draw.
+    ["drawAdditionalSample", (m) => m.drawAdditionalSample(1, 100, null)],
+    ["getTopUpOptions", (m) => m.getTopUpOptions(1)],
     ["deleteCampaign", (m) => m.deleteCampaign(1)],
     ["abandonCampaign", (m) => m.abandonCampaign(1, "no sirve")],
     ["restoreCampaign", (m) => m.restoreCampaign(1)],

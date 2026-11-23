@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { Download, ExternalLink } from "lucide-react";
 import {
   getAudioSpeciesDetail,
   getAudioSpeciesSitePage,
@@ -116,6 +116,14 @@ export default async function AudioSpeciesDetailPage({
     return qs ? `${pathname}?${qs}` : pathname;
   };
 
+  // Every detection, whatever its score or review state; the page's project
+  // filter narrows it, and `conf` only feeds the `passes_threshold` column.
+  const exportParams = new URLSearchParams({ slug: baseSlug });
+  if (projectId != null) exportParams.set("project", String(projectId));
+  const confRaw = Array.isArray(search.conf) ? search.conf[0] : search.conf;
+  if (confRaw) exportParams.set("conf", confRaw);
+  const exportHref = `/api/audio/species-export?${exportParams.toString()}`;
+
   const wikipediaUrl = `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(
     species.scientificName
   )}`;
@@ -146,6 +154,15 @@ export default async function AudioSpeciesDetailPage({
             >
               Wikipedia
               <ExternalLink className="w-3 h-3" />
+            </a>
+            <a
+              href={exportHref}
+              download
+              title="Todas las detecciones de BirdNET de esta especie, validadas o no y sin filtrar por confianza. Una columna indica si cada una pasa el umbral."
+              className="inline-flex items-center gap-1 text-primary hover:underline"
+            >
+              <Download className="w-3 h-3" />
+              Descargar todas las detecciones (CSV)
             </a>
           </>
         }

@@ -92,3 +92,23 @@ describe("describeAllocation", () => {
     expect(rows[2].hi).toBeCloseTo(1.0, 12);
   });
 });
+
+describe("planAdditionalDraw", () => {
+  it("spreads over every bin like the first draw when no bin is chosen", async () => {
+    const { planAdditionalDraw } = await import("../binning");
+    expect(planAdditionalDraw([50, 50, 50], 9, null)).toEqual([3, 3, 3]);
+    expect(planAdditionalDraw([1, 50, 50], 9, null)).toEqual([1, 4, 4]);
+  });
+
+  it("puts every clip in the chosen bin, capped by what is left there", async () => {
+    const { planAdditionalDraw } = await import("../binning");
+    expect(planAdditionalDraw([50, 50, 50], 30, 1)).toEqual([0, 30, 0]);
+    expect(planAdditionalDraw([50, 7, 50], 100, 1)).toEqual([0, 7, 0]);
+  });
+
+  it("draws nothing for an out-of-range bin or a non-positive count", async () => {
+    const { planAdditionalDraw } = await import("../binning");
+    expect(planAdditionalDraw([5, 5], 3, 2)).toEqual([0, 0]);
+    expect(planAdditionalDraw([5, 5], 0, 0)).toEqual([0, 0]);
+  });
+});

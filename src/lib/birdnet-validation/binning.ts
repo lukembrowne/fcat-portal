@@ -83,3 +83,34 @@ export function describeAllocation(
     allocated: allocated[i] ?? 0,
   }));
 }
+
+/** Most clips one "Añadir clips" request may draw. A paste-sanity ceiling, not
+ *  a design number: each request is one stratified draw (~2 s), and a reviewer
+ *  needs days for even 100. */
+export const MAX_ADDITIONAL_DRAW = 1000;
+
+/**
+ * Per-bin targets for topping up a sample that already exists.
+ *
+ * `remaining` is what is still drawable in each bin — detections not already
+ * in the sample. With `binIndex` null the extra clips spread across bins the
+ * same way the original draw did (`allocateBins`: even, round-robin shortfall).
+ * With a bin chosen, every extra clip comes from that bin, capped by what is
+ * left in it — "or however many are left" for a sparse species.
+ *
+ * Restricting to one bin is a manual choice, never inferred from the outcomes:
+ * the collaborator asked for it as a dial to turn while the effect on the fit
+ * is still being worked out (drawing on the score, not the outcome, keeps the
+ * logistic fit unbiased, but the bin table stops being uniform).
+ */
+export function planAdditionalDraw(
+  remaining: number[],
+  count: number,
+  binIndex: number | null
+): number[] {
+  if (binIndex === null) return allocateBins(remaining, count);
+  const alloc = new Array<number>(remaining.length).fill(0);
+  if (binIndex < 0 || binIndex >= remaining.length || count <= 0) return alloc;
+  alloc[binIndex] = Math.min(count, Math.max(0, remaining[binIndex]));
+  return alloc;
+}

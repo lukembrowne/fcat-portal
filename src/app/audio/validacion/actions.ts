@@ -73,6 +73,7 @@ import {
   DEFAULT_TARGET_SAMPLE_SIZE,
   FIT_ELIGIBILITY_REASON_ES,
   MIN_REVIEWS_FOR_FIT,
+  MY_ANSWERS_LIMIT,
   POST_REVIEW_STATUSES,
   SCORE_FLOOR,
   isPastReview,
@@ -452,12 +453,17 @@ export async function drawAdditionalSample(
  *
  * Blank clears rather than refusing: removing a note that no longer applies is
  * as legitimate as writing one.
+ *
+ * Viewer, not editor: the people who write these notes are the taxonomists
+ * doing the listening, and they hold `viewer` on `grabaciones` (see
+ * `recordReview`). A note is free text on the species row — it feeds no count,
+ * fit or filter — so opening it costs nothing that editor guards.
  */
 export async function updateCampaignNotes(
   campaignId: number,
   notes: string
 ): Promise<ActionResult> {
-  await requirePermission("grabaciones", "editor");
+  await requirePermission("grabaciones", "viewer");
 
   try {
     const campaign = await loadCampaign(campaignId);
@@ -2107,6 +2113,8 @@ export interface MyReviewedClip extends ReviewQueueItem {
   outcome: "correct" | "incorrect" | "uncertain";
   correctedSpecies: string | null;
   note: string | null;
+  /** When the caller last set this answer, ISO. */
+  reviewedAt: string;
 }
 
 /**
@@ -2120,7 +2128,7 @@ export interface MyReviewedClip extends ReviewQueueItem {
  */
 export async function getMyRecentReviews(
   campaignId: number,
-  limit = 20
+  limit = MY_ANSWERS_LIMIT
 ): Promise<ActionResult<MyReviewedClip[]>> {
   const user = await requirePermission("grabaciones", "viewer");
 
@@ -2131,6 +2139,7 @@ export async function getMyRecentReviews(
         outcome: birdnetValidationReviews.outcome,
         correctedSpecies: birdnetValidationReviews.correctedSpecies,
         note: birdnetValidationReviews.notes,
+        reviewedAt: birdnetValidationReviews.reviewedAt,
       })
       .from(birdnetValidationReviews)
       .innerJoin(
@@ -2161,6 +2170,7 @@ export async function getMyRecentReviews(
       outcome: row.outcome,
       correctedSpecies: row.correctedSpecies,
       note: row.note,
+      reviewedAt: row.reviewedAt.toISOString(),
     }));
     return { success: true, data };
   } catch (error) {

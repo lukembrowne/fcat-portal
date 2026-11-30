@@ -94,6 +94,8 @@ interface ReviewClientProps {
    * so ← reaches them after a reload — with their answer, species and note.
    */
   history: ReviewedItem[];
+  /** Where the page opens: the first unanswered clip unless a link asked for an earlier answer. */
+  startIndex: number;
   /** Keys the browser-side note drafts, so a shared computer keeps them apart. */
   reviewerEmail: string;
   /**
@@ -127,6 +129,7 @@ export function ReviewClient({
   slug,
   items: queue,
   history,
+  startIndex,
   reviewerEmail,
   reviewedCount,
   uncertainCount,
@@ -141,7 +144,15 @@ export function ReviewClient({
   // unanswered clip, with ← walking back through them.
   const items = useMemo(() => [...history, ...queue], [history, queue]);
   const historyIds = useMemo(() => new Set(history.map((h) => h.sampleId)), [history]);
-  const [index, setIndex] = useState(history.length);
+  const [index, setIndex] = useState(startIndex);
+  // `?clip=` has done its job once the page opened on that clip. Left in the
+  // URL, "Cargar siguientes" (a refresh) would remount and jump back to it.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("clip")) return;
+    url.searchParams.delete("clip");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
   // This session's own answers and "what it really was" corrections. See
   // review-flow.ts: the server never sends either back.
   const [flow, setFlow] = useState<ReviewFlowState>(() => hydrateFlow(history));

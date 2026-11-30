@@ -132,8 +132,8 @@ export function NotesCell({
     <span className="text-xs text-muted-foreground">—</span>
   );
 
-  // Viewers get the hover, not the edit: the affordance would be a lie, since
-  // `updateCampaignNotes` requires editor either way.
+  // Read-only mode keeps the hover without the edit. Both callers currently
+  // pass `canEdit` — notes are viewer-editable (`updateCampaignNotes`).
   if (!canEdit) {
     if (!shown) return <span className="text-xs text-muted-foreground">—</span>;
     return (

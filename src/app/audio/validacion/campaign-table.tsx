@@ -284,9 +284,10 @@ export function CampaignTable({
   /** Rows before filtering, so an empty table can say why it is empty. */
   totalRows: number;
   /**
-   * Editor or above on `grabaciones`. Only gates the edit affordances on the
-   * notes and priority cells — `updateCampaignNotes` and
-   * `updateCampaignPriority` each enforce the same permission themselves.
+   * Editor or above on `grabaciones`. Gates the priority cell and the row
+   * actions — `updateCampaignPriority` enforces the same permission itself.
+   * NOT the notes cell: notes are viewer-editable (see `updateCampaignNotes`),
+   * and every reader of this page is at least a viewer.
    */
   canEdit: boolean;
 }) {
@@ -451,7 +452,7 @@ export function CampaignTable({
                   campaignId={row.id}
                   displayName={row.displayName}
                   notes={row.notes}
-                  canEdit={canEdit}
+                  canEdit
                 />
               </td>
               <td className="py-1.5 text-right">

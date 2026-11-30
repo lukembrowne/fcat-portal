@@ -81,6 +81,14 @@ describe("reviewing is open to a viewer", () => {
     expect(roleRequested()).toBe("viewer");
   });
 
+  it("edits a species' free-text notes at viewer level", async () => {
+    // The taxonomists writing these notes hold viewer. A note feeds no count,
+    // fit or filter, so it needs nothing editor guards.
+    const { updateCampaignNotes } = await import("@/app/audio/validacion/actions");
+    await updateCampaignNotes(1, "CHECK");
+    expect(roleRequested()).toBe("viewer");
+  });
+
   it("reads a species' review notes at viewer level", async () => {
     const { getReviewNotes } = await import("@/app/audio/validacion/actions");
     await getReviewNotes(1);

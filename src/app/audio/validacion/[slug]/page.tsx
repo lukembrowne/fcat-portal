@@ -21,6 +21,7 @@ import {
   getSpeciesOccupancyThresholdStatus,
   getSpeciesSuggestions,
   getReviewNotes,
+  getMyRecentReviews,
 } from "@/app/audio/validacion/actions";
 import { resolveBirdnetName } from "@/lib/birdnet-taxonomy";
 import { resolveFitEligibleReviews } from "@/lib/birdnet-validation/fit-eligibility";
@@ -54,6 +55,7 @@ import { ReviewerRoster } from "./reviewer-roster";
 import { AgreementPanel } from "./agreement-panel";
 import { SuggestionsSection } from "./suggestions-section";
 import { ReviewNotesSection } from "./review-notes-section";
+import { MyAnswersSection } from "./my-answers-section";
 import { SiteCoverageTable } from "./site-coverage-table";
 import { AddSuggestedSpeciesButton } from "./add-suggested-species-button";
 import { addSuggestedSpeciesState } from "./add-suggested-species-state";
@@ -239,13 +241,16 @@ export default async function SpeciesValidationPage({
     disagreementsResult,
     occupancyResult,
     reviewNotesResult,
+    myAnswersResult,
   ] = await Promise.all([
     getReviewerProgress(campaign.id),
     getAgreement(campaign.id),
     getDisagreements(campaign.id),
     getSpeciesOccupancyThresholdStatus(target.scientificName),
     getReviewNotes(campaign.id),
+    getMyRecentReviews(campaign.id),
   ]);
+  const myAnswers = myAnswersResult.success ? myAnswersResult.data : [];
   const reviewers = reviewersResult.success ? reviewersResult.data : [];
   const agreement = agreementResult.success ? agreementResult.data : [];
   const disagreements = disagreementsResult.success ? disagreementsResult.data : [];
@@ -378,6 +383,16 @@ export default async function SpeciesValidationPage({
               <span className="text-xs tabular-nums text-muted-foreground">
                 {progress?.reviewed ?? 0} de {sampled} revisadas
               </span>
+              {/* The way back to an answer already given: ← on the review
+                  page walks them one by one, this jumps to the list. */}
+              {myAnswers.length > 0 ? (
+                <a
+                  href="#mis-respuestas"
+                  className="text-xs text-sky-700 hover:underline"
+                >
+                  Mis respuestas ({myAnswers.length})
+                </a>
+              ) : null}
             </>
           ) : null}
           {/* Pushed right only when there is a primary action to be pushed away
@@ -444,7 +459,9 @@ export default async function SpeciesValidationPage({
       <SpeciesNotes
         campaignId={campaign.id}
         notes={campaign.notes}
-        canEdit={canEdit}
+        // Viewer-editable, like the review itself: the taxonomists writing
+        // these notes hold `viewer` (see `updateCampaignNotes`).
+        canEdit
       />
 
       {progress?.fitEligibilityReason ? (
@@ -821,6 +838,16 @@ export default async function SpeciesValidationPage({
           </CardContent>
         </Card>
       ) : null}
+
+      <MyAnswersSection
+        answers={myAnswers}
+        // The review page serves only non-abandoned species, and
+        // `recordReview` refuses a discarded one.
+        reviewHref={
+          campaign.status === "abandoned" ? null : `/audio/validacion/${slug}/revisar`
+        }
+        error={myAnswersResult.success ? null : myAnswersResult.error}
+      />
 
       <ReviewNotesSection
         notes={reviewNotesResult.success ? reviewNotesResult.data.notes : []}

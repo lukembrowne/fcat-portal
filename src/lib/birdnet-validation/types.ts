@@ -17,6 +17,14 @@ export type TargetProbability = (typeof TARGET_PROBABILITIES)[number];
 export const DEFAULT_TARGET_SAMPLE_SIZE = 200;
 
 /**
+ * How many of a reviewer's own answers on one species the review page (for ←)
+ * and the species page's "Mis respuestas" load. Large enough to cover a whole
+ * sample, top-ups included: at 20, a reviewer could only revise the last 20
+ * clips, and anything older was unreachable from the UI.
+ */
+export const MY_ANSWERS_LIMIT = 5000;
+
+/**
  * Score bins spanning [0.1, 1.0]; 0.1 is BirdNET's own suppression floor.
  *
  * Nine bins, not ten: nine divides the 0.1-1.0 range into exactly 0.1-wide

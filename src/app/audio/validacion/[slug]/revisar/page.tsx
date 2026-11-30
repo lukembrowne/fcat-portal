@@ -6,6 +6,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { birdnetValidationCampaigns } from "@/db/schema";
 import { requirePermission } from "@/lib/auth";
+import { MY_ANSWERS_LIMIT } from "@/lib/birdnet-validation/types";
 import { resolveSpeciesFromSlug } from "@/lib/species-slug-server";
 import {
   getCampaignProgress,
@@ -31,19 +32,21 @@ export const metadata = {
  */
 const QUEUE_SIZE = 50;
 
-/** How many of the reviewer's own earlier answers ← can reach after a reload. */
-const HISTORY_SIZE = 20;
 
 export default async function ReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  /** `?clip=<sampleId>` opens on that answered clip ("Mis respuestas"). */
+  searchParams: Promise<{ clip?: string }>;
 }) {
   // Viewer: reviewing is the one thing in this module a non-editor may do.
   // See `recordReview` for why. `canEdit` below still decides whether this
   // reviewer is offered the actions that END a species.
   const user = await requirePermission("grabaciones", "viewer");
   const { slug } = await params;
+  const { clip } = await searchParams;
 
   const target = await resolveSpeciesFromSlug(slug);
   if (!target) notFound();
@@ -73,7 +76,7 @@ export default async function ReviewPage({
 
   const [queueResult, historyResult, progressResult, reviewersResult] = await Promise.all([
     getReviewQueue(campaign.id, QUEUE_SIZE),
-    getMyRecentReviews(campaign.id, HISTORY_SIZE),
+    getMyRecentReviews(campaign.id, MY_ANSWERS_LIMIT),
     getCampaignProgress(campaign.id),
     getReviewerProgress(campaign.id),
   ]);
@@ -107,6 +110,11 @@ export default async function ReviewPage({
         note: row.note,
       }))
     : [];
+  // Open on the requested earlier answer when it is one of the caller's own;
+  // anything else (unknown id, a colleague's clip) falls back to the first
+  // unanswered clip, as without the parameter.
+  const requested = clip && /^\d+$/.test(clip) ? Number(clip) : null;
+  const startIndex = requested == null ? -1 : history.findIndex((h) => h.sampleId === requested);
 
   const progress = progressResult.success ? progressResult.data : null;
 
@@ -148,6 +156,7 @@ export default async function ReviewPage({
         slug={slug}
         items={items}
         history={history}
+        startIndex={startIndex >= 0 ? startIndex : history.length}
         reviewerEmail={user.email}
         reviewedCount={mine?.reviewed ?? 0}
         uncertainCount={mine?.uncertain ?? 0}

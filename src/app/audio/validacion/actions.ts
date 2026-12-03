@@ -21,6 +21,7 @@ import {
   birdnetValidationReviews,
   birdnetValidationSamples,
   birdnetSpeciesThresholds,
+  deployments as deploymentsTable,
   species as speciesTable,
   users,
 } from "@/db/schema";
@@ -89,6 +90,15 @@ import {
 import { deriveRestoredStatus } from "./restore-status";
 import { loadSpeciesOccupancyStatus } from "@/lib/occupancy/threshold-status";
 import type { ActionResult } from "@/lib/types";
+import {
+  summarizeHabitatQuality,
+  type HabitatQuality,
+} from "@/lib/birdnet-validation/habitat-quality";
+import {
+  loadSiteHabitatMap,
+  resolveHabitatForDeployment,
+  UNKNOWN_HABITAT_KEY,
+} from "@/lib/habitat-lookup";
 
 const HASH_MODULUS = 2147483647;
 
@@ -196,6 +206,14 @@ export interface CampaignProgress extends CampaignSummary {
    * the fit-eligible reviewer, whose own answers they are.
    */
   siteCorrectBlinded: boolean;
+  /**
+   * Per-habitat false-positive counts (live ODK habitat, snapshot fallback).
+   * Outcome counts follow the same release rule as `sites[].correct`: the
+   * review page shows each clip's habitat, so they are blinded identically.
+   */
+  habitats: HabitatQuality[];
+  /** Threshold the above-threshold habitat counts use; null = no usable fit. */
+  habitatThreshold: number | null;
 }
 
 function errorResult(error: unknown, fallback: string): ActionResult<never> {
@@ -1688,7 +1706,11 @@ export async function getCampaignProgress(
     }
 
     const [latestFit] = await db
-      .select({ nReviewed: birdnetSpeciesThresholds.nReviewed })
+      .select({
+        nReviewed: birdnetSpeciesThresholds.nReviewed,
+        thresholdConf95: birdnetSpeciesThresholds.thresholdConf95,
+        unusableReason: birdnetSpeciesThresholds.unusableReason,
+      })
       .from(birdnetSpeciesThresholds)
       .where(eq(birdnetSpeciesThresholds.campaignId, campaignId))
       .orderBy(desc(birdnetSpeciesThresholds.fittedAt))
@@ -1701,8 +1723,16 @@ export async function getCampaignProgress(
       .select({
         id: birdnetValidationSamples.id,
         siteName: birdnetValidationSamples.siteName,
+        confidence: birdnetValidationSamples.confidence,
+        snapshotHabitat: birdnetValidationSamples.habitat,
+        deploymentName: deploymentsTable.name,
+        deploymentSiteName: deploymentsTable.siteName,
       })
       .from(birdnetValidationSamples)
+      .leftJoin(
+        deploymentsTable,
+        eq(deploymentsTable.id, birdnetValidationSamples.deploymentId)
+      )
       .where(eq(birdnetValidationSamples.campaignId, campaignId));
 
     // Site correctness reads the same fit-eligible set as everything else, so
@@ -1750,6 +1780,31 @@ export async function getCampaignProgress(
       }))
       .sort((a, b) => b.drawn - a.drawn || (a.siteName ?? "").localeCompare(b.siteName ?? ""));
 
+    // Habitat: live ODK lookup first (a site reclassified since the draw reads
+    // as it is now, matching the correct-detections CSV), snapshot otherwise.
+    // ODK down → empty map → every clip falls back to its snapshot.
+    const habitatMap = await loadSiteHabitatMap();
+    const habitatThreshold =
+      latestFit && latestFit.unusableReason == null ? latestFit.thresholdConf95 : null;
+    const habitats = summarizeHabitatQuality(
+      sampleRows.map((row) => {
+        const live = row.deploymentName
+          ? resolveHabitatForDeployment(
+              { siteName: row.deploymentSiteName, deploymentName: row.deploymentName },
+              habitatMap
+            )
+          : UNKNOWN_HABITAT_KEY;
+        return {
+          sampleId: row.id,
+          habitat: live !== UNKNOWN_HABITAT_KEY ? live : row.snapshotHabitat,
+          confidence: row.confidence,
+        };
+      }),
+      outcomeBySample,
+      habitatThreshold,
+      releaseSiteCorrect
+    );
+
     const reviewed = totals.reviewed;
     const uncertain = totals.uncertain;
 
@@ -1782,6 +1837,8 @@ export async function getCampaignProgress(
           correct: perBin.get(b.binIndex)?.correct ?? 0,
         })),
         sites,
+        habitats,
+        habitatThreshold,
         // Usable reviews (excluding uncertain) beyond what the last fit saw.
         reviewsSinceFit: latestFit
           ? Math.max(0, reviewed - uncertain - latestFit.nReviewed)

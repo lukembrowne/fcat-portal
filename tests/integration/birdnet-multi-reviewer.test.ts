@@ -31,7 +31,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const mockHabitatMap = vi.fn();
-vi.mock("@/lib/habitat-lookup", () => ({
+vi.mock("@/lib/habitat-lookup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/habitat-lookup")>()),
   loadSiteHabitatMap: () => mockHabitatMap(),
 }));
 

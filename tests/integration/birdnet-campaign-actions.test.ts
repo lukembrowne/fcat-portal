@@ -34,7 +34,8 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // Habitat comes from ODK, not the database. Default to a populated map; one
 // test overrides it to a rejection to prove sampling degrades gracefully.
 const mockHabitatMap = vi.fn();
-vi.mock("@/lib/habitat-lookup", () => ({
+vi.mock("@/lib/habitat-lookup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/habitat-lookup")>()),
   loadSiteHabitatMap: () => mockHabitatMap(),
 }));
 

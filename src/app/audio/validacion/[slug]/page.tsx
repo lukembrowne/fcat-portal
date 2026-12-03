@@ -57,6 +57,7 @@ import { SuggestionsSection } from "./suggestions-section";
 import { ReviewNotesSection } from "./review-notes-section";
 import { MyAnswersSection } from "./my-answers-section";
 import { SiteCoverageTable } from "./site-coverage-table";
+import { HabitatQualityTable } from "./habitat-quality-table";
 import { AddSuggestedSpeciesButton } from "./add-suggested-species-button";
 import { addSuggestedSpeciesState } from "./add-suggested-species-state";
 import {
@@ -835,6 +836,57 @@ export default async function SpeciesValidationPage({
                 label="Descargar clips correctos (CSV)"
               />
             ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {(progress?.habitats.length ?? 0) > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Falsos positivos por hábitat</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Para comprobar que los errores de BirdNET no se concentran en uno o
+              pocos hábitats. La tasa bruta usa todos los clips revisados; como
+              la muestra se reparte por igual entre bandas de puntuación, un
+              hábitat con muchos clips de puntuación baja parece peor aunque
+              BirdNET funcione igual allí. La tasa sobre el umbral usa solo los
+              clips que el umbral ajustado conservaría
+              {progress!.habitatThreshold != null ? (
+                <>
+                  {" "}
+                  (≥{" "}
+                  <span className="tabular-nums">
+                    {progress!.habitatThreshold.toFixed(3)}
+                  </span>
+                  )
+                </>
+              ) : null}
+              . Las respuestas «No sé» no cuentan.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {progress!.fitEligibilityReason === "no_primary_reviewer" ? (
+              <p className="text-xs text-amber-900">
+                Tasas: sin calcular hasta designar un revisor principal.
+              </p>
+            ) : progress!.siteCorrectBlinded ? (
+              // The review page shows each clip's habitat, so these rates
+              // would hand a reviewer the primary's answers before they judge.
+              <p className="text-xs text-muted-foreground">
+                Tasas: visibles cuando termines tu revisión o cuando la especie
+                esté ajustada.
+              </p>
+            ) : progress!.habitatThreshold == null ? (
+              <p className="text-xs text-muted-foreground">
+                Sin umbral ajustado todavía: solo se muestra la tasa bruta.
+              </p>
+            ) : null}
+            <div className="max-h-64 overflow-y-auto">
+              <HabitatQualityTable
+                habitats={progress!.habitats}
+                hasThreshold={progress!.habitatThreshold != null}
+              />
+            </div>
           </CardContent>
         </Card>
       ) : null}

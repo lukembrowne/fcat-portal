@@ -24,7 +24,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const mockHabitatMap = vi.fn();
-vi.mock("@/lib/habitat-lookup", () => ({
+vi.mock("@/lib/habitat-lookup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/habitat-lookup")>()),
   loadSiteHabitatMap: () => mockHabitatMap(),
 }));
 
@@ -402,4 +403,124 @@ describe("getCampaignProgress sites — blinding of per-site correct counts", ()
       expect(data.sites.find((s) => s.siteName === "COV-A")!.correct).toBe(1);
     }
   );
+});
+
+describe("getCampaignProgress habitats — false positives per habitat", () => {
+  // Lets a reader check that BirdNET's errors for this species are not
+  // concentrated in one or a few habitats. Same fit-eligible answers and the
+  // same blinding as the per-site counts: the review page shows habitat too.
+  const GLORIA = "gloria@fcat-ecuador.org";
+
+  function addHabitatSample(
+    habitat: string | null,
+    confidence: number,
+    orderIndex: number,
+    deploymentId: number | null = null
+  ) {
+    const [row] = db
+      .insert(schema.birdnetValidationSamples)
+      .values({
+        campaignId,
+        audioIdentificationId: orderIndex + 1,
+        confidence,
+        binIndex: 4,
+        deploymentId,
+        siteName: "COV-000",
+        habitat,
+        orderIndex,
+      })
+      .returning()
+      .all();
+    return row;
+  }
+
+  function review(sampleId: number, outcome: string, email = testUser.email) {
+    db.insert(schema.birdnetValidationReviews)
+      .values({ sampleId, reviewerEmail: email, outcome: outcome as "correct" })
+      .run();
+  }
+
+  function addFit(threshold: number | null, unusableReason: string | null = null) {
+    db.insert(schema.birdnetSpeciesThresholds)
+      .values({
+        campaignId,
+        species: SPECIES,
+        nReviewed: 4,
+        nCorrect: 2,
+        thresholdConf95: threshold,
+        unusableReason,
+      })
+      .run();
+  }
+
+  async function progress(email = testUser.email) {
+    mockRequirePermission.mockResolvedValue({ ...testUser, email });
+    const { getCampaignProgress } = await actions();
+    const result = await getCampaignProgress(campaignId);
+    if (!result.success) throw new Error(result.error);
+    return result.data;
+  }
+
+  it("reports raw and above-threshold false positives per habitat", async () => {
+    review(addHabitatSample("pasture", 0.2, 0).id, "incorrect");
+    review(addHabitatSample("pasture", 0.9, 1).id, "incorrect");
+    review(addHabitatSample("pasture", 0.95, 2).id, "correct");
+    review(addHabitatSample("primary_forest", 0.9, 3).id, "uncertain");
+    addFit(0.8);
+
+    const data = await progress();
+    expect(data.habitatThreshold).toBe(0.8);
+    const pasture = data.habitats.find((h) => h.habitat === "pasture")!;
+    expect(pasture).toMatchObject({
+      drawn: 3,
+      judged: 3,
+      incorrect: 2,
+      judgedAbove: 2,
+      incorrectAbove: 1,
+    });
+    // Uncertain answers count as drawn, never as judged.
+    expect(data.habitats.find((h) => h.habitat === "primary_forest")).toMatchObject({
+      drawn: 1,
+      judged: 0,
+    });
+  });
+
+  it("has no above-threshold counts without a usable fit", async () => {
+    review(addHabitatSample("pasture", 0.9, 0).id, "incorrect");
+    addFit(null, "Separación completa");
+
+    const data = await progress();
+    expect(data.habitatThreshold).toBeNull();
+    expect(data.habitats[0]).toMatchObject({ judged: 1, judgedAbove: null });
+  });
+
+  it("prefers the live ODK habitat over the snapshot, and keeps unknown as a row", async () => {
+    const deployment = db.select().from(schema.deployments).all()[0];
+    mockHabitatMap.mockResolvedValue(new Map([["COV-000", "secondary_forest"]]));
+    addHabitatSample("pasture", 0.5, 0, deployment.id);
+    addHabitatSample(null, 0.5, 1);
+
+    const data = await progress();
+    expect(data.habitats.map((h) => h.habitat)).toEqual(["secondary_forest", null]);
+  });
+
+  it("withholds the rates from a colleague still reviewing", async () => {
+    const a = addHabitatSample("pasture", 0.9, 0);
+    addHabitatSample("pasture", 0.9, 1);
+    review(a.id, "incorrect");
+    const { setPrimaryReviewer } = await actions();
+    await setPrimaryReviewer(campaignId, testUser.email);
+    db.update(schema.birdnetValidationCampaigns).set({ status: "reviewing" }).run();
+    addFit(0.5);
+
+    const data = await progress(GLORIA);
+    expect(data.siteCorrectBlinded).toBe(true);
+    for (const h of data.habitats) {
+      expect(h.drawn).toBeGreaterThan(0);
+      expect(h.judged).toBeNull();
+      expect(h.incorrect).toBeNull();
+      expect(h.judgedAbove).toBeNull();
+      expect(h.incorrectAbove).toBeNull();
+    }
+  });
 });

@@ -41,7 +41,8 @@ setupIntegrationDbMock();
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/habitat-lookup", () => ({
+vi.mock("@/lib/habitat-lookup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/habitat-lookup")>()),
   loadSiteHabitatMap: vi.fn(async () => new Map<string, string>()),
 }));
 vi.mock("@/lib/camera-trap-auth", () => ({

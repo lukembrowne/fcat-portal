@@ -410,12 +410,32 @@ export function getSharedDriveCapacityAlerts(): SharedDriveCapacityAlerts {
     trashed_count: number;
   }>;
 
+  const fillOf = (r: { effective: number; item_cap: number }) =>
+    r.item_cap > 0 ? r.effective / r.item_cap : 0;
+
+  // A soft-level drive (between soft and hard) is only worth an alert when its
+  // project has nowhere else to go. If the project already has another active
+  // drive under soft, routing moves there by itself once this one hits hard —
+  // there is no action behind the warning, and it re-nagged daily
+  // (FCAT-BIOCHOCO-4 at 76.6% with FCAT-BIOCHOCO-5 empty). Hard and stop
+  // levels always alert.
+  const hasRoomElsewhere = (r: (typeof driveRows)[number]) =>
+    r.pid != null &&
+    driveRows.some(
+      (o) =>
+        o.id !== r.id &&
+        o.pid === r.pid &&
+        o.status === "active" &&
+        fillOf(o) < soft,
+    );
+
   const drives: DriveCapacityAlert[] = [];
   for (const r of driveRows) {
-    const fillPct = r.item_cap > 0 ? r.effective / r.item_cap : 0;
+    const fillPct = fillOf(r);
     if (fillPct < soft) continue;
     const level: CapacityAlertLevel =
       fillPct >= stop ? "stop" : fillPct >= hard ? "hard" : "soft";
+    if (level === "soft" && hasRoomElsewhere(r)) continue;
     drives.push({
       id: r.id,
       name: r.name,

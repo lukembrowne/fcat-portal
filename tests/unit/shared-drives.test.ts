@@ -246,6 +246,45 @@ describe("getSharedDriveCapacityAlerts", () => {
     expect(alerts.hasCritical).toBe(true);
   });
 
+  it("skips a soft-level drive when its project has another active drive with room", () => {
+    // Prod shape 2026-12: FCAT-BIOCHOCO-4 at 76.6%, FCAT-BIOCHOCO-5 empty.
+    // Routing moves to the empty drive on its own at 85% — nothing to do.
+    seedDrive({ id: "d-busy", reconciledCount: 383_000 }); // 76.6%
+    seedDrive({ id: "d-empty", reconciledCount: 0 });
+    const alerts = getSharedDriveCapacityAlerts();
+    expect(alerts.drives).toEqual([]);
+    expect(alerts.provisionProjects).toEqual([]);
+  });
+
+  it("still lists a soft-level drive when the project's other drive is also past soft", () => {
+    seedDrive({ id: "d-a", reconciledCount: 383_000 }); // 76.6%
+    seedDrive({ id: "d-b", reconciledCount: 390_000 }); // 78%
+    const alerts = getSharedDriveCapacityAlerts();
+    expect(alerts.drives.map((d) => d.id)).toEqual(["d-b", "d-a"]);
+  });
+
+  it("does not count another project's empty drive as room", () => {
+    seedDrive({ id: "d-busy", reconciledCount: 383_000 });
+    seedDrive({ id: "d-other", reconciledCount: 0, cameraTrapProjectId: 2 });
+    const alerts = getSharedDriveCapacityAlerts();
+    expect(alerts.drives.map((d) => d.id)).toEqual(["d-busy"]);
+  });
+
+  it("does not count a read-only drive as room", () => {
+    seedDrive({ id: "d-busy", reconciledCount: 383_000 });
+    seedDrive({ id: "d-frozen", status: "read-only", reconciledCount: 0 });
+    const alerts = getSharedDriveCapacityAlerts();
+    expect(alerts.drives.map((d) => d.id)).toEqual(["d-busy"]);
+  });
+
+  it("always lists a hard-level drive, even with room elsewhere", () => {
+    seedDrive({ id: "d-hard", reconciledCount: 440_000 }); // 88%
+    seedDrive({ id: "d-empty", reconciledCount: 0 });
+    const alerts = getSharedDriveCapacityAlerts();
+    expect(alerts.drives.map((d) => d.id)).toEqual(["d-hard"]);
+    expect(alerts.drives[0].level).toBe("hard");
+  });
+
   it("is silent when the project's active drive has plenty of room", () => {
     // The real prod shape after the fan-out: the old drive frozen at 84.4%, new
     // deployments routing to a fresh drive at 23.6%.

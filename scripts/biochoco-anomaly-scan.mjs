@@ -107,6 +107,12 @@ function humanDuration(ms) {
   return `${Math.round(abs / DAY_MS)} días`;
 }
 
+function humanDurationEn(ms) {
+  return humanDuration(ms).replace(/días$/, "days");
+}
+
+const pl = (n, one, many) => (n === 1 ? one : many);
+
 function example(img, ms) {
   return { imageId: img.id, filename: img.filename, local: ms == null ? null : localStamp(ms) };
 }
@@ -162,6 +168,11 @@ export function analyzeDeployment(dep, imgs, opts) {
       title: "Imágenes sin ninguna fecha",
       detail: `Ninguna de las ${imgs.length} imágenes tiene fecha EXIF ni fecha de archivo. No se pueden ubicar en el tiempo.`,
       action: "Revisar en Drive si los archivos conservan su fecha; si no, re-subir desde la tarjeta SD original.",
+      en: {
+        title: "Images with no date at all",
+        detail: `None of the ${imgs.length} images has an EXIF date or a file date. They cannot be placed in time.`,
+        action: "Check in Drive whether the files kept their dates; if not, re-upload from the original SD card.",
+      },
       evidence: {},
     });
     return { stats, findings };
@@ -175,6 +186,11 @@ export function analyzeDeployment(dep, imgs, opts) {
       title: "Algunas imágenes sin fecha",
       detail: `${imgs.length - n} de ${imgs.length} imágenes no tienen fecha y quedan fuera de cualquier análisis temporal.`,
       action: "Revisar esas imágenes en la galería.",
+      en: {
+        title: "Some images have no date",
+        detail: `${imgs.length - n} of ${imgs.length} images have no date and drop out of every time-based analysis.`,
+        action: "Look at those images in the gallery.",
+      },
       evidence: { missing: imgs.length - n },
     });
   }
@@ -197,6 +213,14 @@ export function analyzeDeployment(dep, imgs, opts) {
         (durationDays != null ? ` y el despliegue duró ${durationDays} días` : "") +
         ". Lo más probable es que la cámara dejara de funcionar tras la instalación; también puede ser un reloj detenido.",
       action: "Ver si las fotos son de la instalación. Si la cámara falló, registrarlo en las notas y excluir el despliegue del análisis de cámaras.",
+      en: {
+        title: `Only ${n} images, all from the same moment`,
+        detail:
+          `All ${n} images are from ${localStamp(firstMs)} (within ${humanDurationEn(spanMs)})` +
+          (durationDays != null ? ` and the deployment lasted ${durationDays} days` : "") +
+          ". Most likely the camera stopped working after setup; it can also be a stopped clock.",
+        action: "Check whether the photos are the setup shots. If the camera failed, note it and exclude the deployment from camera analyses.",
+      },
       evidence: { examples: timed.slice(0, 3).map((t) => example(t.img, t.ms)) },
     });
   }
@@ -212,6 +236,16 @@ export function analyzeDeployment(dep, imgs, opts) {
         " El reloj de la cámara no avanzó o las fechas se perdieron al copiar los archivos; la hora de cada detección no es real.",
       action:
         "Abrir la galería y confirmar si las fotos muestran días/noches distintos. Revisar en Drive la fecha original de los archivos y la configuración del reloj de la cámara antes de la próxima instalación.",
+      en: {
+        title: "Every image has the same date and time",
+        detail:
+          `All ${n} images fall within ${humanDurationEn(spanMs)} (${stats.distinctTimestamps} distinct timestamps, ` +
+          `all on ${localStamp(firstMs)})` +
+          (durationDays != null ? `, although the camera was deployed for ${durationDays} days.` : ".") +
+          " The camera clock never advanced, or the dates were lost when the files were copied; no detection time is real.",
+        action:
+          "Open the gallery and check whether the photos show different days and nights. Check the original file dates in Drive and the camera's clock settings before the next installation.",
+      },
       evidence: {
         distinctTimestamps: stats.distinctTimestamps,
         stamp: localStamp(firstMs),
@@ -227,6 +261,13 @@ export function analyzeDeployment(dep, imgs, opts) {
         `Las ${n} imágenes abarcan solo ${humanDuration(spanMs)} (${stats.first} → ${stats.last}) de un despliegue de ${durationDays} días. ` +
         "O la cámara dejó de funcionar ese mismo día, o el reloj se reinició repetidamente.",
       action: "Revisar en la galería si las fotos son consecutivas (un evento) o muestran días distintos.",
+      en: {
+        title: "All images within less than a day",
+        detail:
+          `The ${n} images span only ${humanDurationEn(spanMs)} (${stats.first} → ${stats.last}) of a ${durationDays}-day deployment. ` +
+          "Either the camera stopped working that same day, or the clock kept resetting.",
+        action: "Check in the gallery whether the photos are consecutive (one event) or show different days.",
+      },
       evidence: { examples: [example(timed[0].img, firstMs), example(timed[n - 1].img, lastMs)] },
     });
   }
@@ -238,6 +279,11 @@ export function analyzeDeployment(dep, imgs, opts) {
       title: "Sin fecha de instalación",
       detail: "El despliegue no tiene fecha de instalación (ODK), así que no se puede comprobar si las fechas de las imágenes son coherentes.",
       action: "Vincular el formulario ODK de instalación o ingresar la fecha manualmente.",
+      en: {
+        title: "No installation date",
+        detail: "The deployment has no ODK installation date, so the image dates cannot be checked.",
+        action: "Link the ODK installation form or enter the date by hand.",
+      },
       evidence: {},
     });
     return { stats, findings };
@@ -264,7 +310,7 @@ export function analyzeDeployment(dep, imgs, opts) {
     const isYearShift = yearOff !== 0 && Math.abs(startOffsetDays - yearOff * 365) <= 3;
     const isReset = Number(firstDay.slice(0, 4)) < 2020;
 
-    let check, title, cause;
+    let check, title, cause, titleEn, causeEn;
     if (swapHit) {
       check = "date_day_month_swapped";
       title = "Día y mes intercambiados en el reloj de la cámara";
@@ -272,18 +318,29 @@ export function analyzeDeployment(dep, imgs, opts) {
         `La instalación fue el ${install} pero la primera imagen dice ${firstDay} — exactamente la fecha con día y mes invertidos ` +
         `(${install.slice(8, 10)}/${install.slice(5, 7)} leído como ${install.slice(5, 7)}/${install.slice(8, 10)}). ` +
         "El reloj se configuró en formato MM/DD en lugar de DD/MM.";
+      titleEn = "Day and month swapped on the camera clock";
+      causeEn =
+        `The installation was on ${install} but the first image says ${firstDay}: exactly that date with day and month swapped ` +
+        `(${install.slice(8, 10)}/${install.slice(5, 7)} read as ${install.slice(5, 7)}/${install.slice(8, 10)}). ` +
+        "The clock was set in MM/DD format instead of DD/MM.";
     } else if (isReset) {
       check = "clock_reset";
       title = "Reloj reiniciado a fecha de fábrica";
       cause = `La primera imagen dice ${firstDay}: la cámara perdió la hora (batería agotada o cambiada) y volvió a su fecha por defecto.`;
+      titleEn = "Clock reset to its factory date";
+      causeEn = `The first image says ${firstDay}: the camera lost its time (battery ran out or was changed) and went back to its default date.`;
     } else if (isYearShift) {
       check = "clock_wrong_year";
       title = "Año incorrecto en el reloj de la cámara";
       cause = `Las imágenes están desplazadas ${startOffsetDays} días (≈${yearOff} año${Math.abs(yearOff) > 1 ? "s" : ""}): mes y día coinciden con la instalación pero el año no.`;
+      titleEn = "Wrong year on the camera clock";
+      causeEn = `The images are shifted ${startOffsetDays} days (≈${yearOff} year${Math.abs(yearOff) > 1 ? "s" : ""}): month and day match the installation but the year does not.`;
     } else {
       check = "clock_offset";
       title = "Reloj de la cámara desfasado";
       cause = `La primera imagen (${firstDay}) está ${Math.abs(startOffsetDays)} días ${startOffsetDays > 0 ? "después" : "antes"} de la instalación (${install}).`;
+      titleEn = "Camera clock offset";
+      causeEn = `The first image (${firstDay}) is ${Math.abs(startOffsetDays)} days ${startOffsetDays > 0 ? "after" : "before"} the installation (${install}).`;
     }
 
     findings.push({
@@ -296,7 +353,17 @@ export function analyzeDeployment(dep, imgs, opts) {
         `. ${cause}`,
       action:
         "Confirmar con la primera foto de la galería (foto de instalación) y corregir las fechas: todas las imágenes están desplazadas el mismo intervalo, " +
-        `así que restar ${startOffsetDays} días recupera la fecha real si la primera foto es la de instalación. Revisar el reloj de la cámara en campo.`,
+        `así que ${startOffsetDays >= 0 ? `restar ${startOffsetDays}` : `sumar ${-startOffsetDays}`} días recupera la fecha real si la primera foto es la de instalación. Revisar el reloj de la cámara en campo.`,
+      en: {
+        title: titleEn,
+        detail:
+          `${outside} of ${n} images fall outside the installation window ${install} → ${retrieve ?? "(not retrieved)"}` +
+          (future.length ? `, and ${future.length} are dated in the future` : "") +
+          `. ${causeEn}`,
+        action:
+          "Confirm against the first photo in the gallery (the setup photo) and correct the dates: every image is shifted by the same interval, " +
+          `so ${startOffsetDays >= 0 ? `subtracting ${startOffsetDays}` : `adding ${-startOffsetDays}`} days recovers the real date if the first photo is the setup photo. Check the camera clock in the field.`,
+      },
       evidence: {
         install,
         firstImageDay: firstDay,
@@ -321,6 +388,15 @@ export function analyzeDeployment(dep, imgs, opts) {
         (after.length ? ` (${after.length} después, la más tardía ${localStamp(after[after.length - 1].ms)})` : "") +
         ". Suelen ser fotos de otra tarjeta/cámara mezcladas, o un reinicio puntual del reloj.",
       action: "Abrir cada imagen listada y decidir si pertenece a este despliegue; si no, eliminarla o moverla.",
+      en: {
+        title: `${outside} ${pl(outside, "image", "images")} dated outside the window`,
+        detail:
+          `Most images are fine, but ${outside} of ${n} are dated outside ${install} → ${retrieve ?? "(not retrieved)"}` +
+          (before.length ? ` (${before.length} before, the earliest ${localStamp(before[0].ms)})` : "") +
+          (after.length ? ` (${after.length} after, the latest ${localStamp(after[after.length - 1].ms)})` : "") +
+          ". These are usually photos from another card or camera mixed in, or a one-off clock reset.",
+        action: "Open each listed image and decide whether it belongs to this deployment; if not, delete or move it.",
+      },
       evidence: {
         before: before.length,
         after: after.length,
@@ -336,6 +412,11 @@ export function analyzeDeployment(dep, imgs, opts) {
       title: "Imágenes con fecha futura",
       detail: `${future.length} imágenes tienen fecha posterior a hoy (${opts.today}).`,
       action: "Revisar el reloj de la cámara y corregir las fechas.",
+      en: {
+        title: "Images dated in the future",
+        detail: `${future.length} ${pl(future.length, "image is", "images are")} dated after today (${opts.today}).`,
+        action: "Check the camera clock and correct the dates.",
+      },
       evidence: { examples: future.slice(0, MAX_EXAMPLES).map((t) => example(t.img, t.ms)) },
     });
   }
@@ -351,6 +432,13 @@ export function analyzeDeployment(dep, imgs, opts) {
           `Instalada el ${install}, pero la primera imagen es del ${stats.first}. Normalmente la cámara registra la foto de instalación el mismo día; ` +
           "puede ser un reloj desfasado unos días, una cámara que no se encendió, o simplemente sin disparos.",
       action: "Ver si la primera imagen es una foto de instalación (personal de campo, tablilla): si lo es, el reloj está desfasado.",
+        en: {
+          title: `First image ${startOffsetDays} days after installation`,
+          detail:
+            `Installed on ${install}, but the first image is from ${stats.first}. A camera normally records its setup photo the same day; ` +
+            "this can be a clock a few days off, a camera that did not switch on, or simply no triggers.",
+          action: "Check whether the first image is a setup photo (field staff, slate): if it is, the clock is off.",
+        },
         evidence: { lateDays: startOffsetDays, examples: [example(timed[0].img, firstMs)] },
       });
     }
@@ -366,6 +454,13 @@ export function analyzeDeployment(dep, imgs, opts) {
             `Recuperada el ${retrieve}, pero la última imagen es del ${stats.last}. Probable batería agotada o memoria llena; ` +
             `el esfuerzo de muestreo real es ~${Math.max(0, (durationDays ?? 0) - earlyDays)} de ${durationDays} días.`,
           action: "Confirmar con las notas de campo de la recuperación; registrar la ventana válida (QA) para que el esfuerzo se calcule bien.",
+          en: {
+            title: `Last image ${earlyDays} days before retrieval`,
+            detail:
+              `Retrieved on ${retrieve}, but the last image is from ${stats.last}. Probably a flat battery or a full card; ` +
+              `the real sampling effort is ~${Math.max(0, (durationDays ?? 0) - earlyDays)} of ${durationDays} days.`,
+            action: "Confirm against the retrieval field notes; set the QA valid window so effort is computed correctly.",
+          },
           evidence: { earlyDays, examples: [example(timed[n - 1].img, lastMs)] },
         });
       }
@@ -394,6 +489,13 @@ export function analyzeDeployment(dep, imgs, opts) {
         `${mismatched.length} imagen${mismatched.length > 1 ? "es" : ""} tienen una hora en el nombre (HHMMSS) distinta de la hora registrada. ` +
         "La fecha del archivo se alteró después de la captura (editado, re-guardado o copiado sin conservar fechas).",
       action: "Revisar estas imágenes; la hora del nombre es la de la cámara.",
+      en: {
+        title: "Filename time does not match the stored time",
+        detail:
+          `${mismatched.length} ${pl(mismatched.length, "image has", "images have")} a time in the filename (HHMMSS) that differs from the recorded time. ` +
+          "The file date changed after capture (edited, re-saved, or copied without keeping dates).",
+        action: "Review these images; the time in the filename is the camera's.",
+      },
       evidence: { examples: mismatched.slice(0, MAX_EXAMPLES).map((t) => example(t.img, t.ms)) },
     });
   }
@@ -407,6 +509,11 @@ export function analyzeDeployment(dep, imgs, opts) {
         title: "Ventana válida (QA) invertida",
         detail: `Inicio válido ${dep.validStart} es posterior al fin válido ${dep.validEnd}.`,
         action: "Corregir la ventana válida en la sección QA del despliegue.",
+        en: {
+          title: "QA valid window is inverted",
+          detail: `Valid start ${dep.validStart} is after valid end ${dep.validEnd}.`,
+          action: "Fix the valid window in the deployment's QA section.",
+        },
         evidence: {},
       });
     } else if (dep.validStart === dep.validEnd && !burst) {
@@ -416,6 +523,11 @@ export function analyzeDeployment(dep, imgs, opts) {
         title: "Ventana válida (QA) de duración cero",
         detail: `Inicio y fin válidos son el mismo instante (${dep.validStart}); el despliegue no aporta esfuerzo de muestreo.`,
         action: "Revisar las fotos etiquetadas como instalación/recuperación.",
+        en: {
+          title: "QA valid window has zero length",
+          detail: `Valid start and end are the same instant (${dep.validStart}); the deployment contributes no sampling effort.`,
+          action: "Review the photos tagged as setup/retrieval.",
+        },
         evidence: {},
       });
     }
@@ -558,6 +670,11 @@ export function analyzeAudioDeployment(dep, files, opts) {
       title: `${unparsed.length} archivo${unparsed.length > 1 ? "s" : ""} sin fecha en el nombre`,
       detail: "El nombre no sigue el formato SERIE_AAAAMMDD_HHMMSS de la grabadora, así que no se pueden ubicar en el tiempo.",
       action: "Revisar si son archivos renombrados o de otro equipo.",
+      en: {
+        title: `${unparsed.length} ${pl(unparsed.length, "file", "files")} with no date in the name`,
+        detail: "The name does not follow the recorder's SERIAL_YYYYMMDD_HHMMSS format, so the files cannot be placed in time.",
+        action: "Check whether the files were renamed or come from other equipment.",
+      },
       evidence: { examples: unparsed.slice(0, MAX_EXAMPLES).map(audioExample) },
     });
   }
@@ -577,6 +694,14 @@ export function analyzeAudioDeployment(dep, files, opts) {
         serialEntries.slice(1).map(([s, c]) => `${c} ${c > 1 ? "son" : "es"} de la ${s}`).join(", ") +
         ". Probablemente se mezclaron tarjetas SD; las detecciones de esos archivos quedan asignadas al sitio equivocado.",
       action: "Comprobar a qué despliegue pertenecen esos archivos en Drive y moverlos.",
+      en: {
+        title: "Files from more than one recorder",
+        detail:
+          `Most files (${serialEntries[0][1]}) are from recorder ${major}, but ` +
+          serialEntries.slice(1).map(([s, c]) => `${c} ${c > 1 ? "are" : "is"} from ${s}`).join(", ") +
+          ". SD cards were probably mixed up; detections in those files are assigned to the wrong site.",
+        action: "Find out in Drive which deployment those files belong to and move them.",
+      },
       evidence: { majority: major, examples: minority.slice(0, MAX_EXAMPLES).map((p) => audioExample(p.f)) },
     });
   }
@@ -592,6 +717,11 @@ export function analyzeAudioDeployment(dep, files, opts) {
       title: `${dupNames.length} grabaci${dupNames.length > 1 ? "ones subidas" : "ón subida"} dos veces`,
       detail: "El mismo archivo aparece más de una vez. BirdNET cuenta sus detecciones por duplicado y las horas de grabación quedan infladas.",
       action: "Eliminar los duplicados en Drive y volver a sincronizar.",
+      en: {
+        title: `${dupNames.length} ${pl(dupNames.length, "recording", "recordings")} uploaded twice`,
+        detail: "The same file appears more than once. BirdNET counts its detections twice and recording hours are inflated.",
+        action: "Delete the duplicates in Drive and re-sync.",
+      },
       evidence: { examples: dupNames.slice(0, MAX_EXAMPLES).map(([name]) => ({ fileId: null, filename: name, local: null })) },
     });
   }
@@ -603,6 +733,11 @@ export function analyzeAudioDeployment(dep, files, opts) {
       title: `${tiny.length} archivo${tiny.length > 1 ? "s" : ""} casi vacío${tiny.length > 1 ? "s" : ""}`,
       detail: "Pesan menos de 10 KB: una grabación de un minuto pesa varios MB. Suelen ser archivos cortados o corruptos.",
       action: "Revisar si el archivo original en la tarjeta está completo.",
+      en: {
+        title: `${tiny.length} nearly empty ${pl(tiny.length, "file", "files")}`,
+        detail: "Under 10 KB, where a one-minute recording is several MB. Usually truncated or corrupt files.",
+        action: "Check whether the original file on the card is complete.",
+      },
       evidence: { examples: tiny.slice(0, MAX_EXAMPLES).map(audioExample) },
     });
   }
@@ -614,6 +749,11 @@ export function analyzeAudioDeployment(dep, files, opts) {
       title: "Sin fecha de instalación",
       detail: "Sin fecha de instalación (ODK) no se puede comprobar si las grabaciones son del período correcto.",
       action: "Vincular el formulario ODK de instalación.",
+      en: {
+        title: "No installation date",
+        detail: "Without an ODK installation date the recordings cannot be checked against the deployment period.",
+        action: "Link the ODK installation form.",
+      },
       evidence: {},
     });
     return { stats, findings };
@@ -636,6 +776,13 @@ export function analyzeAudioDeployment(dep, files, opts) {
         `La instalación fue el ${esDate(install)}, pero hay grabaciones desde el ${esDate(localStamp(before[0].ms))}. ` +
         "Suelen ser pruebas de la grabadora antes de salir al campo; el modelo de ocupación ya las descarta, pero conviene confirmar que la fecha de instalación es la correcta.",
       action: "Si son pruebas, eliminarlas de la carpeta del despliegue. Si no, corregir la fecha de instalación en ODK.",
+      en: {
+        title: `${before.length} ${pl(before.length, "recording", "recordings")} before installation`,
+        detail:
+          `Installation was on ${install}, but there are recordings from ${localStamp(before[0].ms)}. ` +
+          "These are usually recorder tests before going to the field; the occupancy model already drops them, but check that the installation date is right.",
+        action: "If they are tests, remove them from the deployment folder. If not, correct the installation date in ODK.",
+      },
       evidence: { examples: before.slice(0, 3).map((p) => audioExample(p.f)) },
     });
   }
@@ -649,6 +796,13 @@ export function analyzeAudioDeployment(dep, files, opts) {
         `La recuperación (ODK) fue el ${esDate(retrieve)}, pero la grabadora siguió grabando hasta el ${esDate(localStamp(after[after.length - 1].ms))} ` +
         `(${Math.round(share * 100)}% de los archivos). O la fecha de recuperación está mal, o esos archivos son de otro lugar.`,
       action: "Confirmar la fecha real de recuperación de la grabadora con el equipo de campo y corregir ODK o mover los archivos.",
+      en: {
+        title: `${after.length} ${pl(after.length, "recording", "recordings")} after retrieval`,
+        detail:
+          `Retrieval (ODK) was on ${retrieve}, but the recorder kept recording until ${localStamp(after[after.length - 1].ms)} ` +
+          `(${Math.round(share * 100)}% of files). Either the retrieval date is wrong or those files come from somewhere else.`,
+        action: "Confirm the recorder's real retrieval date with the field team, then correct ODK or move the files.",
+      },
       evidence: { share: Math.round(share * 1000) / 1000, examples: after.slice(0, 3).map((p) => audioExample(p.f)) },
     });
   }
@@ -678,6 +832,13 @@ export function analyzeAudioDeployment(dep, files, opts) {
         `Solo hay ${inside.length} grabaciones dentro del despliegue, entre ${esDate(localStamp(firstIn))} y ${esDate(localStamp(lastIn))}, ` +
         `en un despliegue de ${durationDays} días.`,
       action: "Registrar la falla en las notas y excluir el despliegue del análisis de audio si no hay más archivos en la tarjeta.",
+      en: {
+        title: "The recorder stopped almost immediately",
+        detail:
+          `Only ${inside.length} recordings fall inside the deployment, between ${localStamp(firstIn)} and ${localStamp(lastIn)}, ` +
+          `in a ${durationDays}-day deployment.`,
+        action: "Note the failure and exclude the deployment from audio analyses if the card has no more files.",
+      },
       evidence: { examples: [audioExample(inside[0].f), audioExample(inside[inside.length - 1].f)] },
     });
   } else {
@@ -693,6 +854,14 @@ export function analyzeAudioDeployment(dep, files, opts) {
           (gaps.length > 1 ? ` (y ${gaps.length - 1} hueco${gaps.length > 2 ? "s" : ""} más de más de 24 h)` : "") +
           ". Si ocupación cuenta esos días como muestreados, se convierten en ausencias falsas.",
         action: "Ver si faltan carpetas en Drive para esas fechas o si la grabadora estuvo apagada.",
+        en: {
+          title: `${humanDurationEn(g.ms)} gap with no recordings`,
+          detail:
+            `No recordings between ${localStamp(g.from.ms)} and ${localStamp(g.to.ms)}` +
+            (gaps.length > 1 ? ` (and ${gaps.length - 1} more ${pl(gaps.length - 1, "gap", "gaps")} over 24 h)` : "") +
+            ". If occupancy counts those days as sampled, they become false absences.",
+          action: "Check whether Drive is missing folders for those dates or whether the recorder was off.",
+        },
         evidence: {
           gaps: gaps.slice(0, 5).map((x) => ({ from: localStamp(x.from.ms), to: localStamp(x.to.ms), hours: Math.round(x.ms / HOUR_MS) })),
           examples: [audioExample(g.from.f), audioExample(g.to.f)],
@@ -708,6 +877,11 @@ export function analyzeAudioDeployment(dep, files, opts) {
           title: `Última grabación ${earlyDays} días antes de la recuperación`,
           detail: `Recuperada el ${esDate(retrieve)}, pero la última grabación es del ${esDate(localStamp(lastIn))}. Probablemente se agotó la batería o se llenó la tarjeta.`,
           action: "El modelo de ocupación usa la última grabación como fin; basta con confirmarlo en las notas de campo.",
+          en: {
+            title: `Last recording ${earlyDays} days before retrieval`,
+            detail: `Retrieved on ${retrieve}, but the last recording is from ${localStamp(lastIn)}. Probably a flat battery or a full card.`,
+            action: "The occupancy model uses the last recording as the end; just confirm it in the field notes.",
+          },
           evidence: { earlyDays, examples: [audioExample(inside[inside.length - 1].f)] },
         });
       }
@@ -732,6 +906,15 @@ export function analyzeAudioDeployment(dep, files, opts) {
             `(correlación ${r.best} corrido frente a ${r.atZero} sin correr, sobre ${total.toLocaleString("es")} identificaciones de BirdNET). ` +
             (r.lag === 5 ? "Un adelanto de exactamente 5 h es la firma de un reloj configurado en UTC." : "El reloj probablemente se configuró en otra zona horaria o con la hora equivocada."),
           action: "Revisar la configuración horaria de la grabadora. Si se confirma, las horas de todas las detecciones están desplazadas.",
+          en: {
+            title: `Clock possibly ${Math.abs(r.lag)} h ${r.lag > 0 ? "fast" : "slow"}`,
+            detail:
+              `Across the project the dawn chorus falls between 06:00 and 09:00; on this recorder activity peaks at ${String(peakHour).padStart(2, "0")}:00. ` +
+              `Its daily pattern only matches the project's when shifted ${Math.abs(r.lag)} h ` +
+              `(correlation ${r.best} shifted vs ${r.atZero} unshifted, over ${total.toLocaleString("en")} BirdNET identifications). ` +
+              (r.lag === 5 ? "Exactly 5 h fast is the signature of a clock set to UTC." : "The clock was probably set to another time zone or to the wrong time."),
+            action: "Check the recorder's time settings. If confirmed, every detection time is shifted.",
+          },
           evidence: { ...r, peakHour },
         });
       } else if (r.atZero < 0.3) {
@@ -743,6 +926,13 @@ export function analyzeAudioDeployment(dep, files, opts) {
             `La actividad por hora no se parece a la del resto del proyecto (correlación ${r.atZero}) y ningún desplazamiento la explica bien. ` +
             "Puede ser ruido (insectos, lluvia, ranas) que BirdNET confunde con aves, o un reloj inestable.",
           action: "Escuchar algunos clips de las horas con más detecciones.",
+          en: {
+            title: "Atypical daily activity pattern",
+            detail:
+              `Hourly activity does not resemble the rest of the project (correlation ${r.atZero}) and no shift explains it well. ` +
+              "It may be noise (insects, rain, frogs) that BirdNET mistakes for birds, or an unstable clock.",
+            action: "Listen to a few clips from the hours with the most detections.",
+          },
           evidence: r,
         });
       }
@@ -822,6 +1012,17 @@ export function analyzeReadiness(facts, opts) {
       action: doubled
         ? "Decidir cuál es el registro bueno y eliminar el otro (con sus archivos duplicados) desde la administración."
         : "Eliminar la fila vacía desde la administración de despliegues.",
+      en: {
+        title: `Deployment ${name} is registered ${rows.length} times`,
+        detail:
+          `There are ${rows.length} rows with the same name: ${rows.map((d) => `id ${d.id} (${d.dbImages ?? 0} images, ${d.audioFiles ?? 0} recordings)`).join("; ")}. ` +
+          (doubled
+            ? "More than one has data: the recordings or images are counted twice in occupancy and in per-site totals."
+            : "Only one has data, so nothing is double-counted, but the empty row shows up as a deployment without data and could receive data by mistake on the next sync."),
+        action: doubled
+          ? "Decide which row is the right one and delete the other (with its duplicate files) from the admin pages."
+          : "Delete the empty row from deployment admin.",
+      },
       evidence: { ids: rows.map((d) => d.id) },
     });
   }
@@ -844,6 +1045,13 @@ export function analyzeReadiness(facts, opts) {
             `La cámara dejó de tomar fotos antes de la recuperación (última imagen ${esDate(d.lastImageDay ?? "—")}), pero el despliegue no tiene «fin válido» en QA. ` +
             "Ocupación cuenta los días sin cámara como días muestreados sin detección: ausencias falsas que bajan la probabilidad de detección y de ocupación.",
           action: "Etiquetar la última foto válida como «recuperación» o ingresar el fin válido en la sección QA.",
+          en: {
+            title: "Camera stopped early with no valid end set",
+            detail:
+              `The camera stopped taking photos before retrieval (last image ${d.lastImageDay ?? "—"}), but the deployment has no QA "valid end". ` +
+              "Occupancy counts the days without a camera as sampled days with no detection: false absences that lower detection and occupancy probability.",
+            action: 'Tag the last valid photo as "retrieval" or enter the valid end in the QA section.',
+          },
           evidence: { lastImageDay: d.lastImageDay, dateEnd: d.dateEnd },
         });
       }
@@ -854,6 +1062,11 @@ export function analyzeReadiness(facts, opts) {
           title: "Cámara empezó tarde sin inicio de ventana válida",
           detail: "La primera imagen es varios días posterior a la instalación y no hay «inicio válido» en QA, así que esos días cuentan como muestreados.",
           action: "Confirmar si la cámara estaba funcionando; si no, ingresar el inicio válido.",
+          en: {
+            title: "Camera started late with no valid start set",
+            detail: 'The first image is several days after installation and there is no QA "valid start", so those days count as sampled.',
+            action: "Confirm whether the camera was working; if not, enter the valid start.",
+          },
           evidence: {},
         });
       }
@@ -872,6 +1085,13 @@ export function analyzeReadiness(facts, opts) {
             `Drive tiene ${d.uploadCameraCount} archivos de cámara${d.videoCount ? ` (${d.videoCount} videos)` : ""}, pero el procesamiento solo vio ${seen}. ` +
             "Las imágenes no procesadas no tienen detecciones y ocupación las trata como ausencias.",
           action: "Ejecutar el procesamiento incremental del despliegue.",
+          en: {
+            title: `Only ${seen} of ${expected} images went through the model`,
+            detail:
+              `Drive has ${d.uploadCameraCount} camera files${d.videoCount ? ` (${d.videoCount} videos)` : ""}, but processing only saw ${seen}. ` +
+              "Unprocessed images have no detections and occupancy treats them as absences.",
+            action: "Run incremental processing for the deployment.",
+          },
           evidence: { upload: d.uploadCameraCount, videos: d.videoCount, mlProcessed: seen, dbImages: d.dbImages },
         });
       } else if (d.blanksDeleted > 0 && d.dbImages < 0.9 * expected) {
@@ -883,6 +1103,13 @@ export function analyzeReadiness(facts, opts) {
             `El procesamiento vio las ${seen} imágenes, y luego la eliminación masiva de vacías borró ${d.blanksDeleted}. ` +
             "Esa eliminación también incluye imágenes con detecciones no verificadas; si alguna tenía un animal, se perdió esa detección.",
           action: "Nada que hacer si se revisaron antes de borrar. Para el futuro, eliminar solo las confirmadas como vacías.",
+          en: {
+            title: `${d.blanksDeleted} images deleted as blank`,
+            detail:
+              `Processing saw all ${seen} images, then bulk blank deletion removed ${d.blanksDeleted}. ` +
+              "That deletion also takes images with unverified detections; if any held an animal, the detection is gone.",
+            action: "Nothing to do if they were reviewed before deletion. In future, delete only images confirmed blank.",
+          },
           evidence: { mlProcessed: seen, blanksDeleted: d.blanksDeleted, dbImages: d.dbImages },
         });
       }
@@ -898,6 +1125,11 @@ export function analyzeReadiness(facts, opts) {
           title: `${Math.round(share * 100)}% de las identificaciones sin verificar`,
           detail: `${d.unverifiedIdentifications} de ${d.identifications} identificaciones de especie no tienen revisión humana, aunque el despliegue está marcado como verificado.`,
           action: "Revisar las especies raras o inesperadas antes de usarlas en ocupación.",
+          en: {
+            title: `${Math.round(share * 100)}% of identifications unverified`,
+            detail: `${d.unverifiedIdentifications} of ${d.identifications} species identifications have no human review, although the deployment is marked verified.`,
+            action: "Review rare or unexpected species before using them in occupancy.",
+          },
           evidence: { identifications: d.identifications, unverified: d.unverifiedIdentifications },
         });
       }
@@ -911,6 +1143,11 @@ export function analyzeReadiness(facts, opts) {
         title: "Sin coordenadas",
         detail: "Ocupación descarta los sitios sin coordenadas: no se les pueden asignar covariables ni ubicarlos en el mapa.",
         action: "Completar el sitio en ODK y volver a vincular.",
+        en: {
+          title: "No coordinates",
+          detail: "Occupancy drops sites without coordinates: they get no covariates and cannot be mapped.",
+          action: "Complete the site in ODK and re-link.",
+        },
         evidence: {},
       });
     } else if (medLat != null && (Math.abs(d.latitude - medLat) > BBOX_PAD_DEG || Math.abs(d.longitude - medLon) > BBOX_PAD_DEG)) {
@@ -920,6 +1157,11 @@ export function analyzeReadiness(facts, opts) {
         title: "Coordenadas fuera del área de estudio",
         detail: `El sitio está a ${Math.round(distanceM(d.latitude, d.longitude, medLat, medLon) / 1000)} km del centro del proyecto. Probablemente latitud/longitud invertidas, un signo perdido o un error de tipeo.`,
         action: "Revisar las coordenadas del sitio en ODK.",
+        en: {
+          title: "Coordinates outside the study area",
+          detail: `The site is ${Math.round(distanceM(d.latitude, d.longitude, medLat, medLon) / 1000)} km from the project centre. Probably latitude/longitude swapped, a lost sign, or a typo.`,
+          action: "Check the site's coordinates in ODK.",
+        },
         evidence: {},
       });
     }
@@ -938,6 +1180,11 @@ export function analyzeReadiness(facts, opts) {
           title: "La grabadora siguió grabando después que la cámara y que la recuperación",
           detail: `Última imagen ${esDate(d.lastImageDay)}, recuperación (ODK) ${esDate(end)}, última grabación ${esDate(d.lastAudioDay)}. Una de las dos fechas está mal o los sensores se recuperaron en días distintos.`,
           action: "Confirmar con el equipo de campo cuándo se recuperó cada sensor.",
+          en: {
+            title: "The recorder kept recording after the camera stopped and after retrieval",
+            detail: `Last image ${d.lastImageDay}, retrieval (ODK) ${end}, last recording ${d.lastAudioDay}. One of the dates is wrong, or the sensors were retrieved on different days.`,
+            action: "Confirm with the field team when each sensor was retrieved.",
+          },
           evidence: { lastImageDay: d.lastImageDay, lastAudioDay: d.lastAudioDay, dateEnd: end },
         });
       } else if (audioLater < -3 && dayDiff(end, d.lastImageDay) > 1) {
@@ -947,6 +1194,11 @@ export function analyzeReadiness(facts, opts) {
           title: "La cámara siguió tomando fotos después que la grabadora y que la recuperación",
           detail: `Última grabación ${esDate(d.lastAudioDay)}, recuperación (ODK) ${esDate(end)}, última imagen ${esDate(d.lastImageDay)}.`,
           action: "Confirmar con el equipo de campo cuándo se recuperó cada sensor.",
+          en: {
+            title: "The camera kept taking photos after the recorder stopped and after retrieval",
+            detail: `Last recording ${d.lastAudioDay}, retrieval (ODK) ${end}, last image ${d.lastImageDay}.`,
+            action: "Confirm with the field team when each sensor was retrieved.",
+          },
           evidence: { lastImageDay: d.lastImageDay, lastAudioDay: d.lastAudioDay, dateEnd: end },
         });
       }
@@ -989,6 +1241,13 @@ export function analyzeReadiness(facts, opts) {
           `${first.name} y ${second.name} son sitios distintos pero estuvieron instalados a la vez durante ${Math.round(overlapDays)} días a ${Math.round(dist)} m. ` +
           "Esa distancia está dentro del error del GPS: el mismo sitio medido en dos visitas suele diferir hasta ~115 m. O las coordenadas de uno están mal, o son en la práctica el mismo punto y ocupación los cuenta como dos sitios independientes.",
         action: "Verificar las coordenadas de ambos sitios; si son correctas, decidir si se agrupan.",
+        en: {
+          title: `${Math.round(dist)} m from ${second.name}, at the same time`,
+          detail:
+            `${first.name} and ${second.name} are different sites but were deployed together for ${Math.round(overlapDays)} days ${Math.round(dist)} m apart. ` +
+            "That is within GPS error: the same site measured on two visits often differs by up to ~115 m. Either one set of coordinates is wrong, or they are effectively the same point and occupancy counts them as two independent sites.",
+          action: "Check both sites' coordinates; if they are right, decide whether to merge them.",
+        },
         evidence: { otherId: second.id, otherName: second.name, distanceM: Math.round(dist), overlapDays: Math.round(overlapDays) },
       });
     }
@@ -1005,6 +1264,11 @@ export function analyzeReadiness(facts, opts) {
       title: "Coordenadas idénticas a las de otro sitio",
       detail: `${names.join(", ")} tienen exactamente las mismas coordenadas siendo sitios distintos. Lo más probable es que se copiaron las de otro sitio.`,
       action: "Corregir las coordenadas en ODK.",
+      en: {
+        title: "Coordinates identical to another site's",
+        detail: `${names.join(", ")} have exactly the same coordinates although they are different sites. Most likely another site's were copied.`,
+        action: "Correct the coordinates in ODK.",
+      },
       evidence: { others: names.slice(1) },
     });
   }

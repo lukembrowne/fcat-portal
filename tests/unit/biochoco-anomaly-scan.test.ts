@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import * as scan from "../../scripts/biochoco-anomaly-scan.mjs";
 import * as render from "../../scripts/render-anomaly-report.mjs";
 
@@ -7,13 +8,16 @@ import * as render from "../../scripts/render-anomaly-report.mjs";
 interface Finding {
   check: string;
   severity: string;
+  title?: string;
+  action?: string;
+  en?: { title: string; detail: string; action: string };
   evidence: { examples?: Array<{ imageId: number }>; swappedInstall?: string; suggestedShiftDays?: number; future?: number };
 }
 interface Result { stats: { outsideWindow: number | null; first: string | null }; findings: Finding[] }
 const analyzeDeployment = scan.analyzeDeployment as unknown as (d: object, imgs: object[], o: { today: string }) => Result;
 const swapDayMonth = scan.swapDayMonth as (d: string) => string | null;
 const localStamp = scan.localStamp as (ms: number) => string;
-const renderReport = render.renderReport as unknown as (s: object, o: { base: string }) => string;
+const renderReport = render.renderReport as unknown as (s: object, o: { base: string; annotations?: object; previous?: object }) => string;
 
 const TODAY = "2026-11-09";
 const H = 3600;
@@ -67,6 +71,15 @@ describe("biochoco anomaly scan", () => {
     expect(f?.evidence.future).toBeGreaterThan(0);
     // A swap already explains the future dates — no separate future finding.
     expect(checks(r)).not.toContain("future_timestamps");
+    expect(f?.action).toContain("restar 89 días");
+  });
+
+  it("says to add days, not subtract a negative, when images predate the install (SEC-009_V2 shape)", () => {
+    const r = analyzeDeployment(dep({ dateStart: "2026-11-19", dateEnd: null }), spread("2026-10-19T08:28", 31, 40), { today: TODAY });
+    const f = r.findings.find((x) => x.check === "clock_offset");
+    expect(f?.evidence.suggestedShiftDays).toBe(31);
+    expect(f?.action).toContain("sumar 31 días");
+    expect(f?.action).not.toMatch(/restar -/);
   });
 
   it("reports both collapse and swap together (PRI-008_V2 shape)", () => {
@@ -370,5 +383,57 @@ describe("report rendering — audio and readiness", () => {
     expect(html).toContain('href="https://portal.example/camera-trap/545"');
     expect(html).toContain('id="ocupacion"');
     expect(html).toContain("cada 10 min en 1 despliegues");
+  });
+});
+
+describe("English translation", () => {
+  it("gives every check in the scanner an English title, detail and action", () => {
+    // Each finding literal names its check first; its `en` block must come
+    // before the next finding's check. Catches a new check added in Spanish only.
+    const src = readFileSync("scripts/biochoco-anomaly-scan.mjs", "utf8");
+    const body = src.slice(src.indexOf("export function analyzeDeployment"));
+    const chunks = body.split(/\n\s+check[:,]/).slice(1);
+    expect(chunks.length).toBeGreaterThan(30);
+    const missing = chunks.filter((c) => !/\ben: \{[\s\S]*?title[\s\S]*?detail[\s\S]*?action/.test(c)).map((c) => c.slice(0, 60));
+    expect(missing).toEqual([]);
+  });
+
+  it("renders both languages with a switch, English ids prefixed, and falls back to Spanish notes", () => {
+    const r = analyzeDeployment(dep({ id: 535, name: "POT-012_V1" }), spread("2026-11-08T14:54", 31, 49, 100), { today: TODAY });
+    const swap = r.findings.find((f) => f.check === "date_day_month_swapped");
+    expect(swap?.en?.title).toBe("Day and month swapped on the camera clock");
+    expect(swap?.en?.action).toContain("subtracting 89 days");
+    const snapshot = {
+      today: TODAY, project: "BioChoco",
+      totals: { deployments: 1, withImages: 1, flagged: 1, flaggedExcluded: 0, bySeverity: { error: 1, warn: 0, info: 0 }, byCheck: {} },
+      deployments: [{ id: 535, name: "POT-012_V1", status: "verified", excludedCamera: false, severity: "error", stats: r.stats, findings: r.findings }],
+    };
+    const html = renderReport(snapshot, {
+      base: "https://portal.example",
+      annotations: { summary: ["Resumen en español"], notes: { "POT-012_V1": "Nota solo en español" }, en: { summary: ["English summary"] } },
+    });
+    expect(html).toContain('<main lang="es">');
+    expect(html).toContain('<main lang="en">');
+    expect(html).toContain('id="dep-POT-012_V1"');
+    expect(html).toContain('id="en-dep-POT-012_V1"');
+    expect(html).toContain('href="#en-dep-POT-012_V1"');
+    expect(html).toContain("Day and month swapped on the camera clock");
+    expect(html).toContain("Día y mes intercambiados en el reloj de la cámara");
+    expect(html).toContain("English summary");
+    // The note has no English version, so both copies carry the Spanish one.
+    expect(html.match(/Nota solo en español/g)?.length).toBe(2);
+    expect(html).toContain('data-lang="en"');
+  });
+
+  it("falls back to the Spanish finding text for snapshots that predate the translation", () => {
+    const snapshot = {
+      today: TODAY, project: "BioChoco",
+      totals: { deployments: 1, withImages: 1, flagged: 1, flaggedExcluded: 0, bySeverity: { error: 0, warn: 1, info: 0 }, byCheck: {} },
+      deployments: [{ id: 1, name: "OLD-001_V1", status: "verified", excludedCamera: false, severity: "warn",
+        stats: { images: 1, first: null, last: null, activeDays: 0, dayCounts: {} },
+        findings: [{ check: "late_start", severity: "warn", title: "Título viejo", detail: "Detalle", action: "Acción", evidence: {} }] }],
+    };
+    const html = renderReport(snapshot, { base: "https://portal.example" });
+    expect(html.match(/Título viejo/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });

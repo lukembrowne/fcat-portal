@@ -17,6 +17,7 @@ import {
   abandonCampaign,
   listCorrectionSpecies,
   recordReview,
+  runFit,
   setReviewCorrection,
   setReviewNote,
 } from "@/app/audio/validacion/actions";
@@ -183,6 +184,7 @@ export function ReviewClient({
   // checkbox into a control over nothing but the first glance.
   const [showScores, setShowScores] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fitting, setFitting] = useState(false);
 
   // Spectrogram display settings, shared across clips and sessions.
   const [specSettings, updateSpecSettings] = useReviewSpectrogramSettings();
@@ -530,6 +532,28 @@ export function ReviewClient({
     const remaining = remainingForReviewer(totalReviewed, targetSampleSize);
     const fitReady = canFit(totalReviewed, uncertainCount);
 
+    // The label promises a fit, so this runs one rather than linking to the
+    // species page (where a reviewer landed on an unchanged page and reported
+    // that "Ajustar" did nothing). A refusal — several reviewers and no
+    // primary — stays here, in the error box, instead of navigating away.
+    const fit = () => {
+      setError(null);
+      setFitting(true);
+      void runFit(campaignId)
+        .then((result) => {
+          if (!result.success) {
+            setError(result.error);
+            setFitting(false);
+          } else {
+            router.push(`/audio/validacion/${slug}`);
+          }
+        })
+        .catch(() => {
+          setError("Error inesperado al ajustar el modelo");
+          setFitting(false);
+        });
+    };
+
     const discard = () => {
       const reason = window.prompt(
         `Motivo para dejar de validar ${displayName}:`
@@ -580,8 +604,10 @@ export function ReviewClient({
           {canEdit && fitReady ? (
             <Choice
               label="Ajustar el modelo"
-              detail="Estima el umbral con lo revisado hasta ahora. Se abre en la página de la especie, con la curva y el umbral."
-              href={`/audio/validacion/${slug}`}
+              detail="Estima el umbral con lo revisado hasta ahora y abre la página de la especie, con la curva y el umbral."
+              onClick={fit}
+              disabled={fitting}
+              busy={fitting}
               primary={state === "complete"}
             />
           ) : null}

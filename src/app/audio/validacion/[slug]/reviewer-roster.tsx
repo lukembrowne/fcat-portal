@@ -49,7 +49,7 @@ export function ReviewerRoster({
   };
 
   return (
-    <Card>
+    <Card id="revisores" className="scroll-mt-4">
       <CardHeader className="pb-2">
         <CardTitle className="text-sm">Revisores</CardTitle>
       </CardHeader>

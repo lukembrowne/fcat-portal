@@ -415,6 +415,7 @@ export default async function SpeciesValidationPage({
                 latestIsNoFilter={latest?.source === "no_filter"}
                 reviewerCount={progress?.reviewerCount ?? 0}
                 species={target.scientificName}
+                fitBlockedReason={progress?.fitEligibilityReason ?? null}
               />
             </div>
           ) : null}

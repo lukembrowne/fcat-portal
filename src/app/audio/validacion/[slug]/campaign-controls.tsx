@@ -13,6 +13,10 @@ import {
   deleteCampaign,
   restoreCampaign,
 } from "@/app/audio/validacion/actions";
+import {
+  FIT_ELIGIBILITY_REASON_ES,
+  type FitEligibilityReason,
+} from "@/lib/birdnet-validation/types";
 
 type Action =
   | { kind: "draw" }
@@ -42,6 +46,14 @@ interface CampaignControlsProps {
   /** Distinct people with at least one answer. Zero means delete is offerable. */
   reviewerCount: number;
   species: string;
+  /**
+   * Why `runFit` would refuse right now (no primary reviewer among several,
+   * nothing reviewed), or null when it would run. The button is disabled and
+   * the reason shown beside it: before this, a collaborator pressed "Ajustar
+   * modelo" for days on a two-reviewer species, got the refusal as small red
+   * text after each click, and reported that nothing happened.
+   */
+  fitBlockedReason?: FitEligibilityReason | null;
 }
 
 export function CampaignControls({
@@ -56,6 +68,7 @@ export function CampaignControls({
   latestIsNoFilter = false,
   reviewerCount,
   species,
+  fitBlockedReason = null,
 }: CampaignControlsProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -136,6 +149,9 @@ export function CampaignControls({
   };
 
   const disabled = busy !== null || pending;
+  const fitBlockedText = fitBlockedReason
+    ? FIT_ELIGIBILITY_REASON_ES[fitBlockedReason]
+    : null;
   const abandoned = status === "abandoned";
 
   return (
@@ -148,7 +164,12 @@ export function CampaignControls({
         ) : null}
 
         {hasSamples && !abandoned ? (
-          <Btn onClick={() => run({ kind: "fit" })} disabled={disabled} busy={busy === "fit"}>
+          <Btn
+            onClick={() => run({ kind: "fit" })}
+            disabled={disabled || fitBlockedReason != null}
+            busy={busy === "fit"}
+            title={fitBlockedText ?? undefined}
+          >
             Ajustar modelo
           </Btn>
         ) : null}
@@ -194,6 +215,18 @@ export function CampaignControls({
         ) : null}
       </div>
 
+      {/* Only the primary-reviewer case gets a note: it is the one an editor
+          has to act on elsewhere on the page. "Nothing reviewed" is already
+          said by "0 de N revisadas", so the tooltip is enough there. */}
+      {fitBlockedReason === "no_primary_reviewer" && hasSamples && !abandoned ? (
+        <p className="max-w-md text-xs text-amber-800">
+          {fitBlockedText}{" "}
+          <a href="#revisores" className="text-sky-700 hover:underline">
+            Ir a revisores
+          </a>
+        </p>
+      ) : null}
+
       {message ? (
         <p
           className={`text-xs ${
@@ -212,12 +245,14 @@ function Btn({
   disabled,
   busy,
   primary,
+  title,
   children,
 }: {
   onClick: () => void;
   disabled: boolean;
   busy: boolean;
   primary?: boolean;
+  title?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -225,6 +260,7 @@ function Btn({
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm disabled:opacity-50 ${
         primary ? "bg-foreground text-background hover:opacity-90" : "hover:bg-muted"
       }`}

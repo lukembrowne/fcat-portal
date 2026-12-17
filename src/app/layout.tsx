@@ -8,6 +8,7 @@ import { SidebarNav } from "@/components/sidebar-nav";
 import { FloatingJobProgress } from "@/components/floating-job-progress";
 import { SharedDriveCapacityBanner } from "@/components/shared-drive-capacity-banner";
 import { Toaster } from "@/components/ui/sonner";
+import { TRANSLATOR_DOM_GUARD_SCRIPT } from "@/lib/translator-dom-guard";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -59,6 +60,10 @@ export default async function RootLayout({
           <main className="container mx-auto px-4 py-6">{children}</main>
         )}
         <Toaster position="bottom-left" />
+        {/* Must run before React's first DOM write; see translator-dom-guard.ts. */}
+        <Script id="translator-dom-guard" strategy="beforeInteractive">
+          {TRANSLATOR_DOM_GUARD_SCRIPT}
+        </Script>
         <Script
           defer
           src="https://analytics.fcat-ecuador.org/script.js"

@@ -221,12 +221,17 @@ export function chunkBudgetBytes(
  * clean `failed` job + `scanned` deployment instead of an ENOSPC server crash.
  */
 export class InsufficientDiskError extends Error {
-  constructor(pendingBytes: number, freeBytes: number, marginBytes: number = DISK_MARGIN_BYTES) {
+  constructor(
+    pendingBytes: number,
+    freeBytes: number,
+    marginBytes: number = DISK_MARGIN_BYTES,
+    advice: string = "Procese menos imágenes o amplíe el disco.",
+  ) {
     const gb = (b: number) => (b / 1024 / 1024 / 1024).toFixed(1);
     super(
       `Espacio en disco insuficiente: la descarga requiere ~${gb(pendingBytes)} GB ` +
         `pero solo hay ~${gb(freeBytes)} GB libres (margen ${gb(marginBytes)} GB). ` +
-        `Procese menos imágenes o amplíe el disco.`,
+        advice,
     );
     this.name = "InsufficientDiskError";
   }

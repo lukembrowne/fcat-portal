@@ -16,6 +16,16 @@ import { audioFiles } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { downloadFile } from "./drive-client";
 import { log } from "@/lib/log";
+import {
+  diskFits,
+  getFreeDiskBytes,
+  InsufficientDiskError,
+} from "./drive-downloader";
+import { audioFileBytes } from "./audio-chunking";
+
+/** Shown to the user when an audio download would eat into the disk margin. */
+export const AUDIO_DISK_ADVICE =
+  "Libere espacio en el servidor (caché de audio, imágenes Docker) antes de reintentar.";
 
 const CACHE_BASE = path.join(process.cwd(), "data", "cache", "audio");
 const AUDIO_CACHE_MAX_BYTES =
@@ -82,6 +92,16 @@ async function doEnsureAudioCached(
   try {
     await fs.access(localPath);
   } catch {
+    // Disk gate: every audio download (analysis, legacy BirdNET, indices,
+    // compression) passes through here, so this is the one place that can
+    // guarantee no audio job ever fills the shared root disk. Keeps the same
+    // free-space margin as camera-trap processing (CT_PROCESS_DISK_MARGIN_GB).
+    // Unmeasurable disk (null) doesn't block — callers' batches are bounded.
+    const needed = audioFileBytes(file.fileSize);
+    const free = await getFreeDiskBytes();
+    if (free !== null && !diskFits(needed, free)) {
+      throw new InsufficientDiskError(needed, free, undefined, AUDIO_DISK_ADVICE);
+    }
     await downloadFile(file.driveFileId, localPath);
   }
 

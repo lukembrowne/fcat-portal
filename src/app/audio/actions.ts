@@ -29,7 +29,14 @@ import os from "os";
 import path from "path";
 import { promises as fs } from "fs";
 import { log } from "@/lib/log";
-import { ensureAudioCached, releaseFiles } from "@/lib/audio-cache";
+import { AUDIO_DISK_ADVICE, ensureAudioCached, releaseFiles } from "@/lib/audio-cache";
+import {
+  chunkBudgetBytes,
+  getFreeDiskBytes,
+  InsufficientDiskError,
+  MIN_CHUNK_BYTES,
+} from "@/lib/drive-downloader";
+import { groupAudioFilesIntoChunks } from "@/lib/audio-chunking";
 import { runBirdNETAnalysis } from "@/lib/birdnet-runner";
 import {
   runAcousticIndicesAnalysis,
@@ -596,6 +603,9 @@ export async function processBirdNETJob(jobId: number): Promise<void> {
           })
           .where(eq(processingJobs.id, jobId));
       } catch (err) {
+        // Out of disk is not a per-file problem: stop instead of skipping
+        // every remaining file and reporting a partial run as complete.
+        if (err instanceof InsufficientDiskError) throw err;
         log.warn({ err, fileId: file.id }, "[birdnet] Failed to cache audio file, skipping");
       }
     }
@@ -1015,6 +1025,7 @@ export async function processAcousticIndicesJob(jobId: number): Promise<void> {
           })
           .where(eq(processingJobs.id, jobId));
       } catch (err) {
+        if (err instanceof InsufficientDiskError) throw err;
         log.warn(
           { err, fileId: file.id },
           "[acoustic-indices] Failed to cache audio file, skipping"
@@ -1222,8 +1233,10 @@ interface CreateAudioAnalysisJobInput {
 }
 
 /**
- * Enqueue a combined audio analysis. Processes the deployment in chunks of
- * `AUDIO_ANALYSIS_CHUNK_SIZE` files (default 1000). Each chunk downloads,
+ * Enqueue a combined audio analysis. Processes the deployment in chunks of at
+ * most `AUDIO_ANALYSIS_CHUNK_SIZE` files (default 1000) AND at most
+ * `AUDIO_ANALYSIS_CHUNK_MAX_GB` (default 5, shrunk to free headroom above the
+ * disk margin). Each chunk downloads,
  * runs BirdNET and/or indices, then actively releases the chunk's cache so
  * peak disk usage stays bounded — important for deployments larger than the
  * cache cap.
@@ -1342,6 +1355,10 @@ export async function processAudioAnalysisJob(
   // revalidatePath calls) could throw and trip the catch, which would emit a
   // second event. The flag keeps it to one per invocation.
   let eventEmitted = false;
+  // Files of the batch being worked on, so a failure releases them too —
+  // otherwise a crashed batch stays on disk until LRU eviction (the 33 GB
+  // left behind by deployment 596 on 2026-12-18).
+  let inFlightChunkIds: number[] = [];
   const emitTerminalEvent = async (extras?: JobCompletionExtras) => {
     if (eventEmitted) return;
     eventEmitted = true;
@@ -1455,6 +1472,7 @@ export async function processAudioAnalysisJob(
         id: audioFiles.id,
         filename: audioFiles.filename,
         driveFileId: audioFiles.driveFileId,
+        fileSize: audioFiles.fileSize,
       })
       .from(audioFiles)
       .where(eq(audioFiles.deploymentId, deploymentId));
@@ -1462,15 +1480,40 @@ export async function processAudioAnalysisJob(
     const filesWithDrive = files.filter((f) => f.driveFileId !== null);
     const downloadTotal = filesWithDrive.length;
 
+    // Batches are bounded by BYTES as well as file count. A count alone was
+    // ~6 GB for 1-minute recordings but the whole 35 GB deployment for 1-hour
+    // continuous recordings (deployment 596 filled the disk, 2026-12-18).
+    // The byte target shrinks to the free headroom above the disk margin.
     const chunkSize = Math.max(
       1,
       parseInt(process.env.AUDIO_ANALYSIS_CHUNK_SIZE ?? "1000", 10) || 1000
     );
-    const chunks: typeof filesWithDrive[] = [];
-    for (let i = 0; i < filesWithDrive.length; i += chunkSize) {
-      chunks.push(filesWithDrive.slice(i, i + chunkSize));
+    const chunkTargetBytes =
+      (parseFloat(process.env.AUDIO_ANALYSIS_CHUNK_MAX_GB ?? "5") || 5) *
+      1024 * 1024 * 1024;
+    const freeAtStart = await getFreeDiskBytes();
+    const chunkBudget = chunkBudgetBytes(freeAtStart, undefined, chunkTargetBytes);
+    if (chunkBudget === null) {
+      throw new InsufficientDiskError(
+        MIN_CHUNK_BYTES,
+        freeAtStart ?? 0,
+        undefined,
+        AUDIO_DISK_ADVICE,
+      );
     }
+    const chunks = groupAudioFilesIntoChunks(filesWithDrive, chunkBudget, chunkSize);
     const totalChunks = chunks.length;
+    log.info(
+      {
+        jobId,
+        deploymentId,
+        files: downloadTotal,
+        chunks: totalChunks,
+        chunkBudgetGb: +(chunkBudget / 1024 / 1024 / 1024).toFixed(1),
+        freeGb: freeAtStart === null ? null : +(freeAtStart / 1024 / 1024 / 1024).toFixed(1),
+      },
+      "[audio-analysis] disk-bounded batches planned"
+    );
 
     await db
       .update(processingJobs)
@@ -1503,6 +1546,7 @@ export async function processAudioAnalysisJob(
       // Drive's read quota (~10 req/s sustained) and droplet bandwidth are
       // the natural ceilings; withRetry in drive-client handles transient 429s.
       const cachedFiles: Array<{ id: number; path: string; filename: string }> = [];
+      inFlightChunkIds = chunk.map((f) => f.id);
       const downloadConcurrency = Math.max(
         1,
         parseInt(process.env.AUDIO_DOWNLOAD_CONCURRENCY ?? "10", 10) || 10,
@@ -1519,6 +1563,10 @@ export async function processAudioAnalysisJob(
             }
           }),
         );
+        const diskErr = results.find(
+          (r) => !r.ok && r.err instanceof InsufficientDiskError,
+        );
+        if (diskErr && !diskErr.ok) throw diskErr.err;
         for (const r of results) {
           if (r.ok) {
             cachedFiles.push({
@@ -1688,6 +1736,7 @@ export async function processAudioAnalysisJob(
         .where(eq(processingJobs.id, jobId));
 
       const chunkIds = cachedFiles.map((f) => f.id);
+      inFlightChunkIds = [];
       try {
         await releaseFiles(chunkIds);
       } catch (err) {
@@ -1768,6 +1817,14 @@ export async function processAudioAnalysisJob(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log.error({ err, jobId }, "[audio-analysis] Job failed");
+    if (inFlightChunkIds.length > 0) {
+      await releaseFiles(inFlightChunkIds).catch((releaseErr) =>
+        log.warn(
+          { err: releaseErr, jobId },
+          "[audio-analysis] Failed to release in-flight batch after failure"
+        )
+      );
+    }
     await db
       .update(processingJobs)
       .set({

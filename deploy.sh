@@ -59,10 +59,16 @@ fi
 # nothing ever removed them: by 2026-10-31 they had grown to 30 GB, pushing the
 # disk under the camera-trap download margin. Trimming to 5 GB (oldest first)
 # rather than clearing it keeps the npm-install layers, so builds stay fast.
+#
+# Each rebuild also leaves the previous portal image behind, untagged. Those
+# piled up to ~9 GB and helped fill the disk on 2026-12-18. `image prune -f`
+# (no -a) removes only untagged images, never one a container uses or another
+# project's tagged image.
 if [ -n "$REBUILD" ]; then
     echo ""
-    echo "Trimming Docker build cache..."
-    ssh "$SERVER" "docker builder prune -f --max-used-space 5gb > /dev/null && df -h / | tail -1"
+    echo "Trimming Docker build cache and old images..."
+    ssh "$SERVER" "docker builder prune -f --max-used-space 5gb > /dev/null && \
+        docker image prune -f > /dev/null && df -h / | tail -1"
 fi
 
 # Ensure backup directory exists
